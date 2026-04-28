@@ -401,7 +401,18 @@ def _paper_label(name, base_cfg):
 def _resolve_map_label(top_dir, override=None):
     if override is not None and str(override).strip():
         return str(override).strip()
-    base = os.path.basename(os.path.abspath(top_dir).rstrip(os.sep))
+    abs_top = os.path.abspath(top_dir).rstrip(os.sep)
+    base = os.path.basename(abs_top)
+    parent = os.path.basename(os.path.dirname(abs_top))
+    # Traj-opt layout: .../trace/traj_opt_<DATASET>/{traj_opt, traj_opt_xyz, ...}
+    # The dataset suffix lives on the parent dir, not on top_dir itself, so
+    # walk up one level when basename doesn't carry it.
+    if parent.startswith('traj_opt_') and base in (
+        'traj_opt', 'traj_opt_xyz',
+    ):
+        return parent[len('traj_opt_') :] or None
+    if base.startswith('traj_opt_') and base != 'traj_opt':
+        return base[len('traj_opt_') :] or None
     if base.startswith('trace_'):
         return base[len('trace_') :]
     return base if base else None
@@ -2144,8 +2155,8 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                     _save_png(fig, overall_hist_fn, pad=0.25, dpi=300)
 
                     # Violin distributions (per-pose TE/RE) — clearer than mean±std for skewed errors.
-                    # Omit "none" (No Info.) so violins focus on informative planners + ours.
-                    violin_types = [t for t in plot_ordered_types if t != 'none']
+                    # Include "none" (No Info.) baseline so violins show the unguided reference.
+                    violin_types = list(plot_ordered_types)
                     trans_violin = [
                         _mode_values(acc_trans_e.get(v, []), mode, plot_max_trans_e, penalty_trans)
                         for v in violin_types
