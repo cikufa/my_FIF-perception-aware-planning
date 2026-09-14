@@ -57,6 +57,17 @@ def main():
         default=None,
         help="Comma-separated config folder names under top_dir (overrides warehouse yaml include list).",
     )
+    parser.add_argument(
+        "--skip-localization-paper-figs",
+        action="store_true",
+        help="Skip the default all-query ECDF, failure report, and raw-error violin products.",
+    )
+    parser.add_argument(
+        "--localization-optimized-subdir",
+        default=None,
+        help="Optimized result folder used by the default localization plots. "
+             "Defaults to FOV_OPTIMIZED_DIR_NAMES or optimized_depthmap.",
+    )
 
     args = parser.parse_args()
     if args.dataset:
@@ -114,11 +125,60 @@ def main():
             str(Path(args.analysis_artifacts_dir).resolve()),
         ]
     subprocess.run(cmd, check=True)
-    _relocate_outputs(
+    artifact_root = (
         Path(args.analysis_artifacts_dir).resolve()
         if args.analysis_artifacts_dir
         else Path(args.top_dir).resolve()
     )
+    _relocate_outputs(artifact_root)
+    if (not args.skip_localization_paper_figs
+            and _is_trajopt_analysis_root(Path(args.top_dir))):
+        _generate_default_localization_outputs(
+            root_dir, artifact_root, args.localization_optimized_subdir)
+
+
+def _is_trajopt_analysis_root(top_dir: Path):
+    resolved = top_dir.resolve()
+    return (
+        resolved.name in ("traj_opt", "traj_opt_xyz")
+        and any(
+            "traj_opt_" in part or "trajopt_" in part
+            for part in resolved.parts
+        )
+    )
+
+
+def _resolve_optimized_subdir(explicit=None):
+    if explicit:
+        return explicit
+    env_names = os.environ.get("FOV_OPTIMIZED_DIR_NAMES", "")
+    candidates = [name.strip() for name in env_names.split(",") if name.strip()]
+    # Ignore the legacy generic alias when a concrete optimized folder follows.
+    concrete = [
+        name for name in candidates
+        if name not in ("optimized", "optimized_path_yaw")
+    ]
+    return (concrete or candidates or ["optimized_depthmap"])[0]
+
+
+def _generate_default_localization_outputs(root_dir, artifact_root,
+                                           optimized_subdir=None):
+    output_dir = artifact_root / "analysis_outputs" / "penalized"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    selected_subdir = _resolve_optimized_subdir(optimized_subdir)
+    scripts = (
+        root_dir / "act_map_exp" / "scripts" /
+        "generate_minimal_localization_results.py",
+        root_dir / "act_map_exp" / "scripts" /
+        "generate_thresholded_localization_results.py",
+    )
+    for script in scripts:
+        cmd = [
+            "python3", str(script),
+            "--optimized-subdir", selected_subdir,
+            "--output-dir", str(output_dir),
+        ]
+        subprocess.run(cmd, check=True)
 
 
 def _relocate_outputs(top_dir: Path):

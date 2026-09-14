@@ -21,6 +21,10 @@ Usage: $(basename "$0") [--along-path] [--dataset NAME] [--trace-root PATH] [vie
   --trace-root  Override trace root directory.
   --points3d    Override points3D.txt path.
   --output-dir-name NAME    Output subdirectory under each <view>_none.
+  --trajectory-jacobian-step VALUE
+                   Override the raw continuity parameter after loading the
+                   common best-parameter file. The implemented objective
+                   coefficient is lambda = 0.5 * VALUE.
   --with-ray-occlusion     Enable ESDF ray-based occlusion filtering.
   --without-ray-occlusion  Disable ESDF ray-based occlusion filtering.
   --compare-ray-occlusion  Run both with and without ray-based occlusion.
@@ -54,6 +58,7 @@ summarize_variation=""
 summarize_no_plots=false
 explicit_config=false
 print_params=false
+trajectory_jacobian_step_override=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -94,6 +99,14 @@ while [[ $# -gt 0 ]]; do
         exit 2
       fi
       output_dir_name="$2"
+      shift
+      ;;
+    --trajectory-jacobian-step|--trajectory_jacobian_step|--traj-jac-step)
+      if [[ $# -lt 2 ]]; then
+        echo "Missing value for --trajectory-jacobian-step" >&2
+        exit 2
+      fi
+      trajectory_jacobian_step_override="$2"
       shift
       ;;
     --with-ray-occlusion|--with-occlusion)
@@ -154,14 +167,14 @@ done
 if [[ -n "${dataset}" ]]; then
   case "${dataset}" in
     r2_a20)
-      trace_root_override="${root_dir}/act_map_exp/trace_r2_a20"
+      trace_root_override="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
       points3d_override="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r2_a20/sparse/0/points3D.txt"
       if [[ -z "${config_override}" && -z "${FOV_BEST_PARAMS_YAML:-}" ]]; then
         best_params_override="${root_dir}/fov_opt/optuna/optuna_best_params.yaml"
       fi
       ;;
     r1_a30)
-      trace_root_override="${root_dir}/act_map_exp/trace_r1_a30"
+      trace_root_override="${root_dir}/act_map_exp/trace/traj_opt_r1_a30/traj_opt_xyz"
       points3d_override="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r1_a30/sparse/0/points3D.txt"
       if [[ -z "${config_override}" && -z "${FOV_BEST_PARAMS_YAML:-}" ]]; then
         best_params_override="${root_dir}/fov_opt/optuna/optuna_best_params.yaml"
@@ -396,10 +409,16 @@ fi
 
 eval "${export_cmds}"
 
+# Explicit command-line tuning must win over values loaded from YAML so a
+# one-dimensional continuity sweep keeps every other optimizer setting fixed.
+if [[ -n "${trajectory_jacobian_step_override}" ]]; then
+  export FOV_OPT_TRAJECTORY_JACOBIAN_STEP="${trajectory_jacobian_step_override}"
+fi
+
 cmd_args=(--along-path)
 cmd_args+=("${views[@]}")
 
-default_trace_root="${root_dir}/act_map_exp/trace_r2_a20"
+default_trace_root="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
 default_points3d_r2="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r2_a20/sparse/0/points3D.txt"
 default_points3d_r1="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r1_a30/sparse/0/points3D.txt"
 
@@ -408,10 +427,10 @@ resolve_paths() {
   local trace_root="${default_trace_root}"
   local points3d="${default_points3d_r2}"
   if [[ "${ds}" == "r1_a30" ]]; then
-    trace_root="${root_dir}/act_map_exp/trace_r1_a30"
+    trace_root="${root_dir}/act_map_exp/trace/traj_opt_r1_a30/traj_opt_xyz"
     points3d="${default_points3d_r1}"
   elif [[ "${ds}" == "r2_a20" ]]; then
-    trace_root="${root_dir}/act_map_exp/trace_r2_a20"
+    trace_root="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
     points3d="${default_points3d_r2}"
   fi
   if [[ -n "${trace_root_override}" ]]; then
@@ -527,9 +546,9 @@ if [[ "${dataset_mode}" == "both" ]]; then
     echo "--dataset both cannot be combined with --trace-root or --points3d" >&2
     exit 2
   fi
-  trace_root_r1="${root_dir}/act_map_exp/trace_r1_a30"
+  trace_root_r1="${root_dir}/act_map_exp/trace/traj_opt_r1_a30/traj_opt_xyz"
   points3d_r1="${default_points3d_r1}"
-  trace_root_r2="${root_dir}/act_map_exp/trace_r2_a20"
+  trace_root_r2="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
   points3d_r2="${default_points3d_r2}"
   if [[ "${compare_ray_occlusion}" == "true" ]]; then
     base_name="${output_dir_name:-optimized}"

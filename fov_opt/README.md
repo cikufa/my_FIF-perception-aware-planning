@@ -64,8 +64,24 @@ pipeline logic. The heavy lifting stays in `act_map_exp/scripts`.
       where `TE_ref` and `RE_ref` default to the **no info** baseline (`type=none`) if present,
       otherwise they fall back to the median of finite means across variations. This yields a unitless
       composite score that can be compared across methods without mixing meters and degrees directly.
-    - `registration_failure_table*.png`: per-config registration failure rates (NaN ratio in pose errors),
-      with `X` indicating no valid samples for that method in the config.
+    - `registration_failure_table*.png`: per-config raw COLMAP registration failure rates,
+      with `X` indicating no samples for that method in the config.
+    - `localization_recall_table*.png`: per-config joint recall at the declared
+      translation/rotation thresholds.
+    - The penalized `overall_te_re_violins*.png` adds a third panel containing
+      raw registration and joint localization failure rates.
+    - For trajectory-optimization analyses, the default run also writes the
+      failure-aware paper set directly to `analysis_outputs/penalized/` and
+      mirrors the same files to `analysis_outputs/penalized/paper_figs/`:
+      `localization_success_ecdf_{r1_a30,r2_a20}.{png,pdf}`,
+      `registration_failure_rates.{png,pdf}`,
+      `joint_recall_failure_bars.{png,pdf}`,
+      `threshold_capped_violins_{r1_a30,r2_a20}.{png,pdf}`,
+      `violin_raw_statistics.csv`, and
+      `registration_pose_no_pose_table.tex` plus
+      `registration_failure_table.tex`. These products are no longer
+      written to `minimal_localization_results/` or
+      `thresholded_localization_results/`.
 
 - `analyze.sh` -> shell wrapper for `analyze_all.py` (RRT).
   - Example: `./analyze.sh --plt-min-ratio 0.2 --plt-max-ratio 1.0`
@@ -73,7 +89,7 @@ pipeline logic. The heavy lifting stays in `act_map_exp/scripts`.
 - **Trajectory optimization (separate entrypoints; RRT scripts above are unchanged)**  
   - `optimize_trajopt.sh` -> resolve traj-opt FoV inputs from `--map r2_a20|r1_a30`; defaults to `trace/traj_opt_<map>/traj_opt_xyz` (FoV on xyz-only `*_none`; `--full` uses `traj_opt`). It also auto-resolves `points3D.txt`, `FOV_OPT_ESDF_PATH`, and `FOV_MANIFOLD_BIN` unless already overridden in the environment.  
   - `register_trajopt.sh` -> `warehouse_all.yaml` + `run_planner_defaults_reg_variants.yaml` for **`--variants`** (`top_outdir` = `traj_opt`), and `run_planner_defaults_reg_optimized_xyz.yaml` for **`--optimized`** (`optimized_path_yaw` under `traj_opt_xyz`). **`--full`** uses `run_planner_defaults_fov_full.yaml` for both (everything under `traj_opt`).  
-  - `analyze_trajopt.sh` -> default `traj_opt` + `warehouse_all.yaml`, and **`--merge-optimized-from traj_opt_xyz`** so **`optimized_path_yaw`** appears in plots (FoV registration lives under xyz). **`--xyz`** analyzes xyz only (no merge). **`--no-merge`** / **`register_trajopt.sh --full`**-style single tree: use `--full` or `--no-merge`. Uses `quad_traj_opt/base_analysis_cfg.yaml` when present.
+  - `analyze_trajopt.sh` -> default `traj_opt` + `warehouse_all.yaml`, and **`--merge-optimized-from traj_opt_xyz`** so **`optimized_path_yaw`** appears in plots (FoV registration lives under xyz). **`--xyz`** analyzes xyz only (no merge). **`--no-merge`** / **`register_trajopt.sh --full`**-style single tree: use `--full` or `--no-merge`. Uses `quad_traj_opt/base_analysis_cfg.yaml` when present. The failure-aware paper set is generated automatically; pass `--skip-localization-paper-figs` to omit it or `--localization-optimized-subdir NAME` to select a particular optimized result folder.
 
 - `act_map_exp/scripts/visualize_quiver_progress.py` -> RViz animation of FoV
   optimization iterations from `quivers*.txt`.
@@ -257,7 +273,7 @@ corresponding `*_rad` members in C++.
 | `min_step_deg` | Minimum per-iteration rotation step (deg). | Clamps the step after scaling; internally decays with iteration (maps to `min_step_rad`). |
 | `max_step_deg` | Maximum per-iteration rotation step (deg). | Same clamp as above, with a separate decay (maps to `max_step_rad`). |
 | `step_norm_mode` | Step normalization mode. | `points` uses number of valid points; `jacobian` uses avg Jacobian norm. |
-| `trajectory_jacobian_step` | Smoothness weight for trajectory Jacobian. | Scales the finite-difference Jacobian before adding to FoV gradient (`FOV_OPT_TRAJECTORY_JACOBIAN_STEP`). |
+| `trajectory_jacobian_step` | Raw view-continuity parameter. | The implemented objective coefficient is `lambda = 0.5 * trajectory_jacobian_step`; see the corrected smoothness section below. Exported as `FOV_OPT_TRAJECTORY_JACOBIAN_STEP`. |
 | `fov_schedule` | Comma-separated FoV **half-angles** (deg) for staged optimization. | Each stage length is `max_iteration / len(schedule)`; stage `i` uses `schedule[i]` (alpha), mapped to `fov_schedule_rad` in C++. |
 | `log_jacobian` | Enable optimizer Jacobian debug logging. | Sets `FOV_OPT_LOG_JACOBIAN`. |
 | `FOV_OPT_DEBUG_LOG` | Enable per-iter debug CSV logging. | **Env-only** (not a YAML key). Writes `optimization_debug.csv` next to outputs; used by `summarize_quiver_metrics.py --full`. |
@@ -290,6 +306,111 @@ corresponding `*_rad` members in C++.
 | `storage`, `study_name`, `seed` | Optuna storage/config. | `storage` is a DB URL (sqlite by default). |
 | `results_jsonl`, `results_csv` | Trial output files. | Written after the study completes. |
 | `best_params_yaml`, `pareto_params_yaml` | Output summaries. | Best params or Pareto front params. |
+
+### Corrected view smoothness and lambda sweep
+
+The view-continuity term now uses the camera optical axis, not the old
+`[1,1,1]/sqrt(3)` vector. With `R_i` mapping camera coordinates to world and
+`c_i = R_i e_3`, the scalar regularizer is
+
+```text
+S_view = sum_i c_{i+1}^T c_i,
+```
+
+and its body/right-trivialized interior-pose gradient is
+
+```text
+J_sm,i^B = e_3 x R_i^T (c_{i-1} + c_{i+1}).
+```
+
+The optimizer combines gradients in the same body frame:
+
+```text
+G_i^B = J_vis,i^B + lambda J_sm,i^B,
+lambda = 0.5 * trajectory_jacobian_step.
+```
+
+The factor `0.5` preserves the historical scale of the configuration field.
+Consequently, the stored old value `trajectory_jacobian_step =
+0.13672388108767802` means an effective `lambda = 0.06836194054383901`.
+That raw value was selected by an older Optuna study using the former incorrect
+smoothness field, so it must not be described as a tuning result for the
+corrected objective.
+
+For a single corrected run that holds every other historical best parameter
+fixed and uses the same depth-map backend as `optimized_depthmap`, use:
+
+```bash
+env -u FOV_OPT_ESDF_PATH \
+  FOV_OPT_OUTPUT_DIR_NAME=optimized_fixed_smooth_depthmap_verified_lambda_0p100000 \
+  FOV_OPT_OCCLUSION_BACKEND=depthmap \
+  FOV_OPT_VISIBILITY_DEPTHMAP_PATH="$PWD/act_map_exp/exp_data/warehouse_depth_and_landmarks/depthmap.proto" \
+  FOV_OPT_MAX_ITERATION=30 \
+  FOV_OPT_TRAJECTORY_JACOBIAN_STEP=0.2 \
+  ./fov_opt/optimize.sh --dataset r2_a20
+```
+
+The other parameters come unchanged from `fov_opt/optuna/optuna_best_params.yaml`:
+`ks=40.93328581559948`, `ks_transition_deg=15.9`,
+`base_step_scale=2.6592784791660717`,
+`min_step_deg=1.883325430679841`,
+`max_step_deg=3.7571113087300274`, `step_norm_mode=points`, and the
+`60,30,15` FoV half-angle schedule. Warm start is disabled. Confirm every
+run's `optimization_timing.csv` says `prefilter_backend=depthmap`; merely
+setting a depth-map path is insufficient if the executable was compiled
+without act_map support. New runs also save `optimization_run_manifest.json`,
+including the raw parameter, effective lambda, backend, and map path, plus
+`occlusion_visible_indices.txt`, the per-pose depth-map visibility cache.
+
+If the old ROS/catkin workspace is absent, the CMake project now builds the
+workspace-local act_map depth-map reader from the adjacent FIF repository.
+Rebuild the optimizer once before running:
+
+```bash
+cmake -S ../My_FoV_Optimization/Manifold_cpp \
+      -B ../My_FoV_Optimization/Manifold_cpp/build
+cmake --build ../My_FoV_Optimization/Manifold_cpp/build \
+      --target manifold_test_trajectory -j2
+```
+
+The verified 2026-08 depth-map sweep evaluated effective lambda values
+`0, 0.025, 0.05, 0.068362, 0.10, 0.15, 0.25` over all nine stored trajectories.
+Every candidate then received full Unreal/COLMAP evaluation on the same seven
+paper trajectories and all 700 query images. The localization-quality
+recommendation is `lambda = 0.10` (raw parameter `0.2`). It returned 683/700
+poses and 679/700 poses within the joint `1 m / 10 deg` threshold. Its complete
+finite raw means were `0.06536 m` and `0.26787 deg`; assigning only the 17
+missing poses the threshold costs gave `0.08806 m` and `0.50422 deg`. Mean
+adjacent optical-axis change was `4.781 deg`.
+
+For comparison, the historical `optimized_depthmap` run returned 680/700 poses
+and 673/700 within threshold, with finite raw means `0.08454 m` and
+`0.37607 deg`, missing-pose-penalized means `0.11070 m` and `0.65104 deg`, and
+mean adjacent change `6.224 deg`. Thus the corrected, retuned result improves
+both localization and continuity under the matched backend/configuration.
+
+The same corrected `lambda = 0.10` configuration was also evaluated on
+`r1_a30`. It returned 493/700 poses and 491/700 within threshold, compared with
+490/700 and 486/700 for the historical r1 `optimized_depthmap` result. Its
+finite raw means were `0.08125 m` and `0.40779 deg`, and its mean adjacent
+optical-axis change was `4.738 deg` versus `6.134 deg` historically. A combined
+r1/r2 raw-registration LaTeX table is saved under the shared analysis folder;
+finite high-error poses remain registered in that table.
+
+All selected final outputs for both maps now have one canonical root:
+
+```text
+act_map_exp/trace/final_fixed_smooth_depthmap_lambda_0p100000/
+  r1_a30/{trajectories,analysis}/
+  r2_a20/{trajectories,analysis}/
+  comparison/{r2_lambda_sweep,both_maps}/
+  paper_figs/{r1_a30,r2_a20}/
+```
+
+The combined registration table is
+`comparison/both_maps/registration_failure_table.tex`. Compatibility symlinks
+at the old pipeline paths keep existing registration and analysis commands
+working without retaining duplicate physical copies.
 
 ## Trace Roots
 
@@ -550,36 +671,74 @@ Implementation notes:
   with `MPLCONFIGDIR=fov_opt/.mplcache ./fov_opt/analyze_trajopt.sh ...`
   (the path is gitignored).
 
-### Registration-failure thresholds
+### Registration-failure handling
 
-Pose-error statistics treat each rendered frame as a **success/failure**
-event using fixed thresholds in
+Overall pose-error statistics first load the raw `pose_errors.txt` values for
+every method. A raw registration failure occurs only when COLMAP did not return
+a pose and the file therefore contains `NaN`. These raw arrays are preserved
+for `registration_stats.csv` and `registration_failure_by_config.csv`.
+
+For error distributions, every finite TE/RE value is retained exactly as
+measured, including values above the accuracy thresholds. Only raw registration
+`NaN`s are dropped or imputed according to the selected mode. Separately, every
+FIF and FoV method receives the same joint localization test: pose `i` fails if
+COLMAP returned no finite error, `TE_i > tau_t`, or `RE_i > tau_r`. This joint
+classification is used for localization recall, not to overwrite finite errors.
+The thresholds come from
 `act_map_exp/params/quad_traj_opt/base_analysis_cfg.yaml`:
 
 ```yaml
-hist_max_trans_e: 1.0    # translation cap τ_t, metres
-hist_max_rot_e:   10     # rotation cap τ_r, degrees
+hist_max_trans_e: 1.0    # translation display/penalty value τ_t, metres
+hist_max_rot_e:   10     # rotation display/penalty value τ_r, degrees
 ```
 
-A frame is a failure iff `e_t > τ_t` OR `e_r > τ_r`; failed frames are
-masked with NaN before any aggregation. The analyzer then reports three
+This rule is identical for the FIF variants and merged FoV-optimized results.
+The analyzer reports three
 complementary summaries under `analysis_outputs/{finite,original,penalized}/`:
 
-- **`finite/`** — stats over the success set only, paired with the per-method
-  failure rate `ρ = (#NaN) / N`. Use for "how accurate when it works".
-- **`penalized/`** — NaNs replaced by the threshold before aggregation, so the
+- **`finite/`** — stats over all registered finite estimates, including the
+  high-error tail.
+- **`penalized/`** — only missing registrations receive
+  `TE = tau_t` and `RE = tau_r`; high finite errors remain unchanged. Thus the
   reported mean is  
-  `ē_pen = (1 − ρ)·ē_fin + ρ·τ`.  
-  This is the fair single-number metric: a method cannot lower it by failing
-  more often. Recommended as the headline accuracy number alongside `ρ`.
-- **`original/`** — NaNs rendered at `1.2·τ` for violin plots only, so the
-  failure mass shows as a distinct band above the success distribution. Never
-  used for numerical comparison.
+  `ē_pen = (1 − ρ_reg)·ē_registered + ρ_reg·τ`.
+  This prevents missing poses from being silently dropped. Because the fixed
+  penalty can be smaller than a catastrophic finite error, interpret it as an
+  application-level missing-pose cost and report it alongside `ρ_reg` and joint
+  recall.
+- **`original/`** — only raw registration NaNs are replaced by `1.2·τ`, matching the released FIF CDF
+  convention. In the fixed-range violin plots that mass is above the visible
+  axis, so use the CDF or failure-rate table to interpret it.
+
+Here `ρ_reg` is the raw registration-failure rate. A separate joint localization
+failure rate includes missing poses and registered poses exceeding either
+threshold. `localization_recall.csv` reports its complement overall and
+`localization_recall_by_config.csv` reports it per configuration. The penalized
+paper violin includes a third failure-rate panel, while the raw registration
+and joint recall tables remain available for exact reporting.
+
+The additional trajectory-optimization paper representation keeps TE and RE
+paired by query and divides the outcomes into three mutually exclusive classes:
+
+- **within threshold:** both errors are finite, `TE <= 1 m`, and `RE <= 10 deg`;
+- **above threshold:** both errors are finite, but either threshold is exceeded;
+- **no pose:** either TE or RE is non-finite.
+
+`localization_success_ecdf_*.{png,pdf}` uses all queries as the denominator, so
+each curve's final plateau equals its raw registration-success rate. The
+`threshold_capped_violins_*.{png,pdf}` density and displayed raw mean +/- sample
+standard deviation use all finite paired errors without clipping or threshold
+replacement. Only the visible axes are capped at `1 m` and `10 deg`; the labels
+above the violins report finite observations beyond those limits as percentages
+of all queries. The exact values are in `violin_raw_statistics.csv`, while
+`joint_recall_failure_bars.*` retains the no-pose mass as a separate class.
 
 Note: violin axis limits in `analyze_pose_errors.py` are currently fixed at
 `VIOLIN_YLIM_TE = (0, 1.0)` and `VIOLIN_YLIM_RE = (0, 10.0)`; when using
 `original/` mode the `1.2·τ` spike sits just above the axis and gets clipped.
-Bump these constants if you want the failure band visible in the plot.
+Finite high errors also fall outside these visible ranges but remain unchanged
+in the data and numerical statistics. Their percentages are annotated at the
+top of each violin and saved in `violin_overflow_stats.csv`.
 
 ### End-to-end pipeline (traj opt + FoV + UE + TE/RE)
 

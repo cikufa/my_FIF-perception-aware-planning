@@ -47,7 +47,7 @@ Usage: $(basename "$0") [--full] [--variants|--optimized|--all] [--no-along-path
           Uses register_variants / register_optimized sections of that YAML.
   --map DATASET: dataset suffix used in trace/traj_opt_<DATASET>/ (e.g.
           --map r2_a20, --map r1_a30). Overrides the pipeline YAML's top-level
-          `dataset` key. Alias: --dataset. Implies --pipeline-cfg.
+          dataset key. Alias: --dataset. Implies --pipeline-cfg.
           Trajectory names (warehouse_*) and variations (gp_det, ...) live in
           the YAML, not here.
   --occ {w_occ,wo_occ,path_yaw}: shorthand that overrides the YAML

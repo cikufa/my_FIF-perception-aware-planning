@@ -56,14 +56,14 @@ def _is_active_optimized_key(name):
 
 def _default_label_for_optimized_key(key):
     if key in ('optimized_path_yaw', 'optimized'):
-        return 'ours'
+        return 'PIVOT'
     short = key
     for prefix in ('optimized_',):
         if short.startswith(prefix):
             short = short[len(prefix):]
             break
     short = short.replace('_', ' ')
-    return 'ours ({})'.format(short)
+    return 'PIVOT ({})'.format(short)
 
 
 _OPTIMIZED_DEFAULT_COLORS = (
@@ -125,6 +125,36 @@ def _mode_values(values, mode, plot_max, penalty):
     if mode == 'original':
         return _replaceNan(values, plot_max)
     return _replaceNan(values, penalty)
+
+
+def _apply_joint_failure_criterion(trans_values, rot_values,
+                                   max_trans_e_m, max_rot_e_deg):
+    """Return paired errors with every joint localization failure set to NaN.
+
+    A pose is successful only when COLMAP returned both errors and both errors are
+    within the declared translation/rotation thresholds. Marking both entries
+    together prevents TE and RE from using different success populations.
+    """
+    if len(trans_values) != len(rot_values):
+        raise ValueError(
+            'Translation/rotation error lengths differ: {} vs {}'.format(
+                len(trans_values), len(rot_values)))
+    trans_out = []
+    rot_out = []
+    for trans_e, rot_e in zip(trans_values, rot_values):
+        failed = (
+            not math.isfinite(trans_e) or
+            not math.isfinite(rot_e) or
+            trans_e > max_trans_e_m or
+            rot_e > max_rot_e_deg
+        )
+        if failed:
+            trans_out.append(float('nan'))
+            rot_out.append(float('nan'))
+        else:
+            trans_out.append(trans_e)
+            rot_out.append(rot_e)
+    return trans_out, rot_out
 
 def _loadPoses(pose_fn):
     times = []
@@ -314,7 +344,7 @@ def _annotate_bar_values(ax, bars, fmt="{:.2f}", as_percent=False, fontsize=12):
         height = rect.get_height()
         if not math.isfinite(height):
             continue
-        label = "{:.1f}%".format(height * 100.0) if as_percent else fmt.format(height)
+        label = r"{:.1f}\%".format(height * 100.0) if as_percent else fmt.format(height)
         ax.annotate(
             label,
             xy=(rect.get_x() + rect.get_width() / 2.0, height),
@@ -379,7 +409,7 @@ def _plot_legend_label(type_key, base_cfg):
     if isinstance(labels, dict) and type_key in labels:
         return str(labels[type_key])
     if type_key in ('optimized_path_yaw', 'optimized'):
-        return 'ours'
+        return 'PIVOT'
     if _is_active_optimized_key(type_key):
         return _default_label_for_optimized_key(type_key)
     return type_key
@@ -390,7 +420,7 @@ def _paper_label(name, base_cfg):
     if isinstance(labels, dict) and name in labels:
         return str(labels[name])
     if name in ('optimized_path_yaw', 'optimized'):
-        return 'ours'
+        return 'PIVOT'
     if name == 'none':
         return 'no info'
     if _is_active_optimized_key(name):
@@ -498,6 +528,40 @@ def _violin_finite_array(values):
     return arr
 
 
+def _finite_overflow(values, upper):
+    """Return finite values above a display limit, relative to all queries."""
+    arr = np.asarray(values, dtype=float)
+    total = int(arr.size)
+    if total == 0:
+        return float('nan'), 0, 0
+    n_over = int(np.sum(np.logical_and(np.isfinite(arr), arr > upper)))
+    return 1.0 * n_over / total, n_over, total
+
+
+def _annotate_violin_overflow(ax, datasets, upper, threshold_label):
+    """Mark finite samples hidden above a fixed violin display range."""
+    positions = np.arange(1, len(datasets) + 1)
+    for pos, values in zip(positions, datasets):
+        ratio, _, total = _finite_overflow(values, upper)
+        if total == 0 or not math.isfinite(ratio):
+            continue
+        ax.annotate(
+            r'{:.1f}\%'.format(ratio * 100.0),
+            xy=(pos, 0.965 * upper),
+            ha='center',
+            va='center',
+            fontsize=8,
+            bbox=dict(
+                facecolor='white', edgecolor='none', alpha=0.78, pad=0.8),
+            zorder=20,
+        )
+    ax.set_title(
+        r'Finite overflow $>{}$ (\% of all queries)'.format(threshold_label),
+        fontsize=10,
+        pad=4,
+    )
+
+
 def _style_violin_parts(parts, colors):
     bodies = parts.get('bodies', [])
     for i, b in enumerate(bodies):
@@ -565,13 +629,13 @@ def _plot_violin_panel(ax, datasets, labels, colors, ylabel, ylim_max=None,
         ax.set_ylim(0.0, ylim_max * 1.04)
 
 
-def _finalize_violin_figure(fig, bottom_pad=0.32):
+def _finalize_violin_figure(fig, bottom_pad=0.32, top_pad=VIOLIN_AX_TOP):
     fig.tight_layout()
     fig.subplots_adjust(
         left=0.10,
         bottom=bottom_pad,
         right=0.99,
-        top=VIOLIN_AX_TOP,
+        top=top_pad,
         wspace=VIOLIN_WSPACE,
     )
 
@@ -632,13 +696,13 @@ def _read_fov_optimization_time_seconds(path):
 # Fisher traj-opt rows (ceres_summary.yaml); order matches typical reporting; 'ours' is FoV-refined.
 _PIPELINE_RUNTIME_VARIANT_ROWS = (
     ('none', 'No Info.'),
-    ('gp_trace', 'GP-Trace'),
-    ('gp_det', 'GP-Det'),
-    ('quad_trace', 'Quad-Trace'),
-    ('quad_det', 'Quad-Det'),
-    ('pc_trace', 'PC-Trace'),
-    ('pc_det', 'PC-Det'),
-    ('ours', 'Ours'),
+    ('gp_trace', 'GP-T'),
+    ('gp_det', 'GP-D'),
+    ('quad_trace', 'Quad-T'),
+    ('quad_det', 'Quad-D'),
+    ('pc_trace', 'PC-T'),
+    ('pc_det', 'PC-D'),
+    ('ours', 'PIVOT'),
 )
 
 
@@ -1003,7 +1067,7 @@ def _collectSubdirs(cfg_dir):
 
 
 def _hasPathYawResults(top_dir):
-    for root, _, files in os.walk(top_dir):
+    for root, _, files in os.walk(top_dir, followlinks=True):
         if not _is_optimized_dirname(os.path.basename(root)):
             continue
         pose_err = None
@@ -1022,9 +1086,7 @@ def _hasPathYawResults(top_dir):
 def _accumulateOptimizedPathYaw(top_dir, acc_trans_e, acc_rot_e, base_cfg):
     if not base_cfg:
         return
-    max_trans = base_cfg.get('max_trans_e_m', base_cfg.get('hist_max_trans_e', float('nan')))
-    max_rot = base_cfg.get('max_rot_e_deg', base_cfg.get('hist_max_rot_e', float('nan')))
-    for root, _, files in os.walk(top_dir):
+    for root, _, files in os.walk(top_dir, followlinks=True):
         dirname = os.path.basename(root)
         if not _is_optimized_dirname(dirname):
             continue
@@ -1040,19 +1102,21 @@ def _accumulateOptimizedPathYaw(top_dir, acc_trans_e, acc_rot_e, base_cfg):
             continue
         if not _poseErrorHasData(err_fn):
             continue
-        _, trans_e_i, rot_e_i = _loadPoseError(err_fn, max_trans, max_rot)
+        # Keep the same raw-input contract used by analyzeSingleCfg(): only
+        # registration failures already stored as NaN in pose_errors.txt are
+        # NaN here.  finite/original/penalized handling is applied later, in
+        # one shared code path for both FIF and FoV-optimized results.
+        _, trans_e_i, rot_e_i = _loadPoseError(err_fn)
         acc_trans_e.setdefault(key, []).extend(trans_e_i)
         acc_rot_e.setdefault(key, []).extend(rot_e_i)
 
 def _collectOptimizedPathYawForCfg(cfg_dir, base_cfg):
-    """Return per-key dicts of translation/rotation errors found under cfg_dir."""
+    """Return raw per-key translation/rotation errors found under cfg_dir."""
     if not base_cfg:
         return {}, {}
-    max_trans = base_cfg.get('max_trans_e_m', base_cfg.get('hist_max_trans_e', float('nan')))
-    max_rot = base_cfg.get('max_rot_e_deg', base_cfg.get('hist_max_rot_e', float('nan')))
     trans_by_key = {}
     rot_by_key = {}
-    for root, _, files in os.walk(cfg_dir):
+    for root, _, files in os.walk(cfg_dir, followlinks=True):
         dirname = os.path.basename(root)
         if not _is_optimized_dirname(dirname):
             continue
@@ -1068,7 +1132,11 @@ def _collectOptimizedPathYawForCfg(cfg_dir, base_cfg):
             continue
         if not _poseErrorHasData(err_fn):
             continue
-        _, trans_e_i, rot_e_i = _loadPoseError(err_fn, max_trans, max_rot)
+        # Do not turn large but finite FoV errors into NaNs here.  FIF
+        # variants are aggregated from raw errors as well (see
+        # analyzeSingleCfg), so mode-specific NaN handling must see the same
+        # input semantics for every method.
+        _, trans_e_i, rot_e_i = _loadPoseError(err_fn)
         trans_by_key.setdefault(key, []).extend(trans_e_i)
         rot_by_key.setdefault(key, []).extend(rot_e_i)
     return trans_by_key, rot_by_key
@@ -1466,12 +1534,12 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
         per_cfg_stats[cfg_key] = (trans_e_i, rot_e_i)
         for k, v in trans_e_i.items():
             if k not in acc_trans_e:
-                acc_trans_e[k] = v
+                acc_trans_e[k] = list(v)
             else:
                 acc_trans_e[k].extend(v)
         for k, v in rot_e_i.items():
             if k not in acc_rot_e:
-                acc_rot_e[k] = v
+                acc_rot_e[k] = list(v)
             else:
                 acc_rot_e[k].extend(v)
     _accumulateOptimizedPathYaw(top_dir, acc_trans_e, acc_rot_e, base_ana_cfg)
@@ -1499,6 +1567,49 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
     plot_max_trans_e = 1.2 * base_ana_cfg['hist_max_trans_e']
     plot_max_rot_e = 1.2 * base_ana_cfg['hist_max_rot_e']
 
+    penalty_trans = base_ana_cfg.get(
+        'max_trans_e_m', base_ana_cfg.get('hist_max_trans_e', float('nan')))
+    penalty_rot = base_ana_cfg.get(
+        'max_rot_e_deg', base_ana_cfg.get('hist_max_rot_e', float('nan')))
+    if not (math.isfinite(penalty_trans) and math.isfinite(penalty_rot)):
+        raise ValueError('Finite max_trans_e_m and max_rot_e_deg are required.')
+
+    # Preserve the raw COLMAP outputs. All finite values, including errors above
+    # the accuracy thresholds, remain unchanged in the error distributions.
+    # Joint threshold failures are computed in separate arrays for recall only.
+    raw_acc_trans_e = {k: list(v) for k, v in acc_trans_e.items()}
+    raw_acc_rot_e = {k: list(v) for k, v in acc_rot_e.items()}
+    raw_per_cfg_stats = {
+        cfg_name: (
+            {k: list(v) for k, v in trans_map.items()},
+            {k: list(v) for k, v in rot_map.items()},
+        )
+        for cfg_name, (trans_map, rot_map) in per_cfg_stats.items()
+    }
+
+    joint_acc_trans_e = {}
+    joint_acc_rot_e = {}
+    for k in sorted(set(raw_acc_trans_e) | set(raw_acc_rot_e)):
+        joint_acc_trans_e[k], joint_acc_rot_e[k] = _apply_joint_failure_criterion(
+            raw_acc_trans_e.get(k, []), raw_acc_rot_e.get(k, []),
+            penalty_trans, penalty_rot)
+
+    joint_per_cfg_stats = {}
+    for cfg_name, (raw_trans_map, raw_rot_map) in raw_per_cfg_stats.items():
+        trans_map = {}
+        rot_map = {}
+        for k in sorted(set(raw_trans_map) | set(raw_rot_map)):
+            trans_map[k], rot_map[k] = _apply_joint_failure_criterion(
+                raw_trans_map.get(k, []), raw_rot_map.get(k, []),
+                penalty_trans, penalty_rot)
+        joint_per_cfg_stats[cfg_name] = (trans_map, rot_map)
+
+    # Mode statistics operate on the unmodified raw arrays. Finite mode drops
+    # only missing registrations; original/penalized replace only those NaNs.
+    acc_trans_e = raw_acc_trans_e
+    acc_rot_e = raw_acc_rot_e
+    per_cfg_stats = raw_per_cfg_stats
+
     trans_stats = {k: _stats_with_defaults(acc_trans_e.get(k, [])) for k in ordered_types}
     rot_stats = {k: _stats_with_defaults(acc_rot_e.get(k, [])) for k in ordered_types}
     trans_stats_orig = {k: _stats_with_defaults_penalized(acc_trans_e.get(k, []), plot_max_trans_e)
@@ -1506,8 +1617,6 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
     rot_stats_orig = {k: _stats_with_defaults_penalized(acc_rot_e.get(k, []), plot_max_rot_e)
                       for k in ordered_types}
 
-    penalty_trans = base_ana_cfg.get('max_trans_e_m', base_ana_cfg.get('hist_max_trans_e', float('nan')))
-    penalty_rot = base_ana_cfg.get('max_rot_e_deg', base_ana_cfg.get('hist_max_rot_e', float('nan')))
     trans_stats_pen = {k: _stats_with_defaults_penalized(acc_trans_e.get(k, []), penalty_trans)
                        for k in ordered_types}
     rot_stats_pen = {k: _stats_with_defaults_penalized(acc_rot_e.get(k, []), penalty_rot)
@@ -1530,7 +1639,51 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
         _write_error_stats_csv(out_dir, plot_suffix, ordered_types, t_stats_m, r_stats_m)
         _write_compare_vs_optimized(out_dir, plot_suffix, ordered_types, t_stats_m, r_stats_m)
 
-    # Per-config stats (nan %, mean/std) across variations.
+    # Per-config raw registration failures are kept separate from joint
+    # localization failures. High finite errors are not registration failures.
+    raw_registration_per_cfg = {}
+    localization_per_cfg = {}
+    for cfg_name in cfg_nms:
+        raw_trans_i, raw_rot_i = raw_per_cfg_stats.get(cfg_name, ({}, {}))
+        for v in ordered_types:
+            raw_t_vals = raw_trans_i.get(v, [])
+            raw_r_vals = raw_rot_i.get(v, [])
+            if len(raw_t_vals) != len(raw_r_vals):
+                raise ValueError(
+                    'Raw TE/RE lengths differ for {}/{}: {} vs {}'.format(
+                        cfg_name, v, len(raw_t_vals), len(raw_r_vals)))
+            total = len(raw_r_vals)
+            n_failed = sum(
+                1 for trans_e, rot_e in zip(raw_t_vals, raw_r_vals)
+                if not math.isfinite(trans_e) or not math.isfinite(rot_e))
+            raw_registration_per_cfg[(cfg_name, v)] = {
+                'failed_ratio': (1.0 * n_failed / total) if total else float('nan'),
+                'n_failed': n_failed,
+                'total': total,
+            }
+
+            joint_trans_i, joint_rot_i = joint_per_cfg_stats.get(
+                cfg_name, ({}, {}))
+            joint_t_vals = joint_trans_i.get(v, [])
+            joint_r_vals = joint_rot_i.get(v, [])
+            if len(joint_t_vals) != len(joint_r_vals):
+                raise ValueError(
+                    'Joint TE/RE lengths differ for {}/{}: {} vs {}'.format(
+                        cfg_name, v, len(joint_t_vals), len(joint_r_vals)))
+            joint_total = len(joint_r_vals)
+            joint_failed = sum(
+                1 for trans_e, rot_e in zip(joint_t_vals, joint_r_vals)
+                if not math.isfinite(trans_e) or not math.isfinite(rot_e))
+            localization_per_cfg[(cfg_name, v)] = {
+                'failure_ratio': (
+                    1.0 * joint_failed / joint_total
+                    if joint_total else float('nan')),
+                'n_failed': joint_failed,
+                'n_success': joint_total - joint_failed,
+                'total': joint_total,
+            }
+
+    # Per-config raw-error stats (registration NaN %, mean/std) across variations.
     per_cfg_map_by_mode = {m: {} for m in ('finite', 'original', 'penalized')}
     for cfg_name in cfg_nms:
         trans_e_i, rot_e_i = per_cfg_stats.get(cfg_name, ({}, {}))
@@ -1673,15 +1826,47 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
     )
 
     reg_overall = {}
-    for k, v in acc_rot_e.items():
-        total = len(v)
+    for k in sorted(set(raw_acc_trans_e) | set(raw_acc_rot_e)):
+        trans_values = raw_acc_trans_e.get(k, [])
+        rot_values = raw_acc_rot_e.get(k, [])
+        if len(trans_values) != len(rot_values):
+            raise ValueError(
+                'Raw TE/RE lengths differ for {}: {} vs {}'.format(
+                    k, len(trans_values), len(rot_values)))
+        total = len(rot_values)
         if total == 0:
             reg_overall[k] = (float('nan'), float('nan'), 0, 0)
             continue
-        n_failed = sum([1 for val in v if math.isnan(val)])
+        n_failed = sum(
+            1 for trans_e, rot_e in zip(trans_values, rot_values)
+            if not math.isfinite(trans_e) or not math.isfinite(rot_e))
         nonreg_ratio = 1.0 * n_failed / total
         reg_ratio = 1.0 - nonreg_ratio
         reg_overall[k] = (nonreg_ratio, reg_ratio, n_failed, total)
+
+    localization_overall = {}
+    for k in sorted(set(joint_acc_trans_e) | set(joint_acc_rot_e)):
+        trans_values = joint_acc_trans_e.get(k, [])
+        rot_values = joint_acc_rot_e.get(k, [])
+        if len(trans_values) != len(rot_values):
+            raise ValueError(
+                'Joint TE/RE lengths differ for {}: {} vs {}'.format(
+                    k, len(trans_values), len(rot_values)))
+        total = len(rot_values)
+        if total == 0:
+            localization_overall[k] = (float('nan'), float('nan'), 0, 0, 0)
+            continue
+        n_failed = sum(
+            1 for trans_e, rot_e in zip(trans_values, rot_values)
+            if not math.isfinite(trans_e) or not math.isfinite(rot_e))
+        n_success = total - n_failed
+        localization_overall[k] = (
+            1.0 * n_failed / total,
+            1.0 * n_success / total,
+            n_failed,
+            n_success,
+            total,
+        )
 
     reg_labels = []
     reg_values = []
@@ -1727,6 +1912,94 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                             f.write("{},{:.4f},{:.4f},{},{}\n".format(
                                 k, nonreg_ratio, reg_ratio, n_failed, total))
 
+                reg_cfg_fn = os.path.join(
+                    out_dir, 'registration_failure_by_config{}.csv'.format(plot_suffix))
+                with open(reg_cfg_fn, 'w') as f:
+                    f.write('cfg,type,non_registered_ratio,n_failed,n_total\n')
+                    for v in ordered_types:
+                        for cfg_name in cfg_nms:
+                            row = raw_registration_per_cfg.get((cfg_name, v))
+                            if row is None:
+                                continue
+                            f.write('{},{},{},{},{}\n'.format(
+                                cfg_name,
+                                v,
+                                _fmt_stat(row['failed_ratio']),
+                                row['n_failed'],
+                                row['total'],
+                            ))
+
+                recall_fn = os.path.join(
+                    out_dir, 'localization_recall{}.csv'.format(plot_suffix))
+                with open(recall_fn, 'w') as f:
+                    f.write(
+                        'type,trans_thresh_m,rot_thresh_deg,failure_ratio,recall,'
+                        'n_failed,n_success,n_total\n')
+                    for k in sorted(localization_overall.keys()):
+                        failure_ratio, recall, n_failed, n_success, total = localization_overall[k]
+                        f.write('{},{},{},{},{},{},{},{}\n'.format(
+                            k,
+                            _fmt_stat(penalty_trans),
+                            _fmt_stat(penalty_rot),
+                            _fmt_stat(failure_ratio),
+                            _fmt_stat(recall),
+                            n_failed,
+                            n_success,
+                            total,
+                        ))
+
+                recall_cfg_fn = os.path.join(
+                    out_dir, 'localization_recall_by_config{}.csv'.format(plot_suffix))
+                with open(recall_cfg_fn, 'w') as f:
+                    f.write(
+                        'cfg,type,trans_thresh_m,rot_thresh_deg,failure_ratio,recall,'
+                        'n_failed,n_success,n_total\n')
+                    for v in ordered_types:
+                        for cfg_name in cfg_nms:
+                            row = localization_per_cfg.get((cfg_name, v))
+                            if row is None:
+                                continue
+                            failure_ratio = row['failure_ratio']
+                            total = row['total']
+                            n_failed = row['n_failed']
+                            n_success = row['n_success']
+                            recall = (1.0 - failure_ratio) if math.isfinite(failure_ratio) else float('nan')
+                            f.write('{},{},{},{},{},{},{},{},{}\n'.format(
+                                cfg_name,
+                                v,
+                                _fmt_stat(penalty_trans),
+                                _fmt_stat(penalty_rot),
+                                _fmt_stat(failure_ratio),
+                                _fmt_stat(recall),
+                                n_failed,
+                                n_success,
+                                total,
+                            ))
+
+                overflow_fn = os.path.join(
+                    out_dir, 'violin_overflow_stats{}.csv'.format(plot_suffix))
+                with open(overflow_fn, 'w') as f:
+                    f.write(
+                        'type,trans_display_max_m,trans_overflow_ratio,'
+                        'trans_overflow_count,trans_total,rot_display_max_deg,'
+                        'rot_overflow_ratio,rot_overflow_count,rot_total\n')
+                    for k in ordered_types:
+                        t_ratio, t_count, t_total = _finite_overflow(
+                            raw_acc_trans_e.get(k, []), VIOLIN_YLIM_TE[1])
+                        r_ratio, r_count, r_total = _finite_overflow(
+                            raw_acc_rot_e.get(k, []), VIOLIN_YLIM_RE[1])
+                        f.write('{},{},{},{},{},{},{},{},{}\n'.format(
+                            k,
+                            _fmt_stat(VIOLIN_YLIM_TE[1]),
+                            _fmt_stat(t_ratio),
+                            t_count,
+                            t_total,
+                            _fmt_stat(VIOLIN_YLIM_RE[1]),
+                            _fmt_stat(r_ratio),
+                            r_count,
+                            r_total,
+                        ))
+
                 if reg_labels:
                     fig_reg = plt.figure(figsize=(11, 5))
                     ax = fig_reg.add_subplot(111)
@@ -1745,12 +2018,15 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                 with open(under_fn, 'w') as f:
                     f.write('type,trans_thresh,rot_thresh,trans_ratio,trans_under,trans_total,rot_ratio,rot_under,rot_total\n')
                     for k in ordered_types:
-                        t_vals = _mode_values(acc_trans_e.get(k, []), mode, plot_max_trans_e, penalty_trans)
-                        r_vals = _mode_values(acc_rot_e.get(k, []), mode, plot_max_rot_e, penalty_rot)
-                        t_ratio, t_under, t_total = _ratio_under_threshold(
-                            t_vals, under_trans_thresh, include_nan=False)
-                        r_ratio, r_under, r_total = _ratio_under_threshold(
-                            r_vals, under_rot_thresh, include_nan=False)
+                        failure_ratio, recall, _, n_success, total = (
+                            localization_overall.get(
+                                k, (float('nan'), float('nan'), 0, 0, 0)))
+                        t_ratio = recall
+                        r_ratio = recall
+                        t_under = n_success
+                        r_under = n_success
+                        t_total = total
+                        r_total = total
                         f.write('{},{},{},{},{},{},{},{},{}\n'.format(
                             k,
                             _fmt_stat(under_trans_thresh),
@@ -1766,27 +2042,24 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                 trans_ratios = []
                 rot_ratios = []
                 for k in plot_labels:
-                    t_vals = _mode_values(acc_trans_e.get(k, []), mode, plot_max_trans_e, penalty_trans)
-                    r_vals = _mode_values(acc_rot_e.get(k, []), mode, plot_max_rot_e, penalty_rot)
-                    t_ratio, _, _ = _ratio_under_threshold(
-                        t_vals, under_trans_thresh, include_nan=False)
-                    r_ratio, _, _ = _ratio_under_threshold(
-                        r_vals, under_rot_thresh, include_nan=False)
-                    trans_ratios.append(t_ratio)
-                    rot_ratios.append(r_ratio)
+                    recall = localization_overall.get(
+                        k, (float('nan'), float('nan'), 0, 0, 0))[1]
+                    trans_ratios.append(recall)
+                    rot_ratios.append(recall)
                 if plot_labels:
                     trans_plot = [0.0 if not math.isfinite(v) else v for v in trans_ratios]
-                    rot_plot = [0.0 if not math.isfinite(v) else v for v in rot_ratios]
                     fig_thr = plt.figure(figsize=(12, 5))
                     ax_thr = fig_thr.add_subplot(111)
-                    bars_t = ax_thr.bar(x - width / 2.0, trans_plot, width, label='pos < 1m', color='#4c72b0')
-                    bars_r = ax_thr.bar(x + width / 2.0, rot_plot, width, label='rot < 10deg', color='#dd8452')
-                    ax_thr.set_ylabel('ratio under threshold')
+                    bars_t = ax_thr.bar(
+                        x, trans_plot, 0.62,
+                        label='TE <= 1m and RE <= 10deg', color='#4c72b0')
+                    ax_thr.set_ylabel('joint localization recall')
                     ax_thr.set_ylim(0, 1.05)
                     ax_thr.legend(loc='upper right', fontsize='small')
                     _annotate_bar_values(ax_thr, bars_t, as_percent=True)
-                    _annotate_bar_values(ax_thr, bars_r, as_percent=True)
-                    fig_thr.suptitle('Ratio under threshold{}'.format(ms), fontsize=12, y=0.98)
+                    fig_thr.suptitle(
+                        'Joint localization recall{}'.format(ms),
+                        fontsize=12, y=0.98)
                     _finalize_reg_bar_plot(fig_thr, ax_thr, trans_labels)
                     fig_thr.subplots_adjust(top=0.88)
                     thr_plot_fn = os.path.join(out_dir, 'overall_under_threshold{}.png'.format(plot_suffix + png_fs))
@@ -2027,31 +2300,32 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                         )
                         _save_png(fig_combo, combo_plot_fn, pad=0.20, dpi=300)
 
-                        # Registration failure table (paper_figs, finite mode only).
-                        if mode == 'finite':
-                            per_map = per_cfg_map_by_mode.get('finite', {})
+                        # Paper-facing raw registration failure and joint recall
+                        # tables are stored beside the selected penalized result.
+                        if mode == 'penalized':
                             table_cols = ['cfg'] + paper_labels
                             table_rows = []
                             for cfg_name in cfg_nms:
                                 cfg_label = cfg_name.replace('_', ' ').title()
                                 row = [cfg_label]
                                 for k in paper_keys:
-                                    entry = per_map.get((cfg_name, k))
+                                    entry = raw_registration_per_cfg.get((cfg_name, k))
                                     if not entry:
                                         row.append('—')
                                         continue
                                     total = entry.get('total', 0)
-                                    ratio = entry.get('nan_ratio', float('nan'))
+                                    ratio = entry.get('failed_ratio', float('nan'))
                                     if total <= 0:
                                         row.append('X')
                                     elif not math.isfinite(ratio):
                                         row.append('—')
                                     else:
-                                        row.append('{:.0f}%'.format(ratio * 100.0))
+                                        row.append(r'{:.0f}\%'.format(ratio * 100.0))
                                 table_rows.append(row)
 
                             fig_tbl = plt.figure(
-                                figsize=(max(8.0, 1.1 * len(table_cols)), 0.55 * len(table_rows) + 1.6)
+                                figsize=(max(14.0, 1.55 * len(table_cols)),
+                                         0.55 * len(table_rows) + 1.6)
                             )
                             ax_tbl = fig_tbl.add_subplot(111)
                             ax_tbl.axis('off')
@@ -2059,7 +2333,9 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                                 cellText=table_rows,
                                 colLabels=table_cols,
                                 loc='center',
-                                cellLoc='center'
+                                cellLoc='center',
+                                colWidths=[0.20] + [0.80 / (len(table_cols) - 1)] *
+                                (len(table_cols) - 1),
                             )
                             tbl.auto_set_font_size(False)
                             tbl.scale(1.0, 1.28)
@@ -2082,6 +2358,64 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                                 paper_dir, 'registration_failure_table{}.png'.format(plot_suffix + png_fs)
                             )
                             _save_png(fig_tbl, table_plot_fn, pad=0.20, dpi=300)
+
+                            recall_rows = []
+                            for cfg_name in cfg_nms:
+                                cfg_label = cfg_name.replace('_', ' ').title()
+                                row = [cfg_label]
+                                for k in paper_keys:
+                                    entry = localization_per_cfg.get((cfg_name, k))
+                                    if not entry:
+                                        row.append('—')
+                                        continue
+                                    total = entry.get('total', 0)
+                                    failure_ratio = entry.get(
+                                        'failure_ratio', float('nan'))
+                                    if total <= 0:
+                                        row.append('X')
+                                    elif not math.isfinite(failure_ratio):
+                                        row.append('—')
+                                    else:
+                                        row.append(r'{:.0f}\%'.format((1.0 - failure_ratio) * 100.0))
+                                recall_rows.append(row)
+
+                            fig_recall_tbl = plt.figure(
+                                figsize=(max(14.0, 1.55 * len(table_cols)),
+                                         0.55 * len(recall_rows) + 1.6)
+                            )
+                            ax_recall_tbl = fig_recall_tbl.add_subplot(111)
+                            ax_recall_tbl.axis('off')
+                            recall_tbl = ax_recall_tbl.table(
+                                cellText=recall_rows,
+                                colLabels=table_cols,
+                                loc='center',
+                                cellLoc='center',
+                                colWidths=[0.20] + [0.80 / (len(table_cols) - 1)] *
+                                (len(table_cols) - 1),
+                            )
+                            recall_tbl.auto_set_font_size(False)
+                            recall_tbl.scale(1.0, 1.28)
+                            fig_recall_tbl.suptitle(
+                                'Localization recall at {:.0f} m / {:.0f} deg{}'.format(
+                                    penalty_trans, penalty_rot, ms),
+                                fontsize=PAPER_SUPTITLE_FONTSIZE, y=0.995,
+                            )
+                            for (row_i, col_i), cell in recall_tbl.get_celld().items():
+                                cell.set_linewidth(0.4)
+                                cell.set_edgecolor('#444444')
+                                if row_i == 0:
+                                    cell.set_text_props(
+                                        weight='bold', fontsize=PAPER_COL_FONTSIZE
+                                    )
+                                else:
+                                    cell.set_text_props(fontsize=11)
+                            _finalize_table_plot(fig_recall_tbl)
+                            fig_recall_tbl.subplots_adjust(top=0.92)
+                            recall_table_plot_fn = os.path.join(
+                                paper_dir, 'localization_recall_table{}.png'.format(
+                                    plot_suffix + png_fs)
+                            )
+                            _save_png(fig_recall_tbl, recall_table_plot_fn, pad=0.20, dpi=300)
 
                 # Table view with numeric values.
                 if plot_labels:
@@ -2141,7 +2475,7 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
 
                     ystep = (args.plt_max_ratio- args.plt_min_ratio) / 4.0
                     y_ticks = np.arange(args.plt_min_ratio, args.plt_max_ratio + 0.001, ystep)
-                    y_ticklabels = ['{}%'.format(int(v * 100)) for v in y_ticks]
+                    y_ticklabels = [r'{}\%'.format(int(v * 100)) for v in y_ticks]
 
                     pos_ax.set_yticks(y_ticks)
                     pos_ax.set_yticklabels(y_ticklabels)
@@ -2157,6 +2491,12 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                     # Violin distributions (per-pose TE/RE) — clearer than mean±std for skewed errors.
                     # Include "none" (No Info.) baseline so violins show the unguided reference.
                     violin_types = list(plot_ordered_types)
+                    raw_trans_violin = [
+                        raw_acc_trans_e.get(v, []) for v in violin_types
+                    ]
+                    raw_rot_violin = [
+                        raw_acc_rot_e.get(v, []) for v in violin_types
+                    ]
                     trans_violin = [
                         _mode_values(acc_trans_e.get(v, []), mode, plot_max_trans_e, penalty_trans)
                         for v in violin_types
@@ -2179,20 +2519,34 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                             ax_vr, rot_violin, violin_labels, violin_colors,
                             'Rotation error (deg)', ylim=VIOLIN_YLIM_RE,
                         )
+                        _annotate_violin_overflow(
+                            ax_vt, raw_trans_violin, VIOLIN_YLIM_TE[1],
+                            r'1\,\mathrm{m}')
+                        _annotate_violin_overflow(
+                            ax_vr, raw_rot_violin, VIOLIN_YLIM_RE[1],
+                            r'10^\circ')
                         fig_v.suptitle(
                             'TE and RE distributions over all poses{}'.format(ms),
                             fontsize=VIOLIN_SUPTITLE_FONTSIZE, y=VIOLIN_SUPTITLE_Y, fontweight='semibold',
                         )
-                        _finalize_violin_figure(fig_v, bottom_pad=0.34)
+                        _finalize_violin_figure(
+                            fig_v, bottom_pad=0.34, top_pad=0.86)
                         violin_fn = os.path.join(out_dir, 'overall_te_re_violins{}.png'.format(plot_suffix + png_fs))
                         _save_png(fig_v, violin_fn, pad=0.20, dpi=300)
                         if out_dir == mode_dirs.get(mode):
                             paper_dir_v = os.path.join(out_dir, 'paper_figs')
                             os.makedirs(paper_dir_v, exist_ok=True)
                             paper_vlabels = [_paper_label(k, base_ana_cfg) for k in violin_types]
-                            fig_vp = plt.figure(figsize=(15.0, 5.7))
-                            ax_vpt = fig_vp.add_subplot(121)
-                            ax_vpr = fig_vp.add_subplot(122)
+                            if mode == 'penalized':
+                                fig_vp = plt.figure(figsize=(20.0, 5.7))
+                                ax_vpt = fig_vp.add_subplot(131)
+                                ax_vpr = fig_vp.add_subplot(132)
+                                ax_vpf = fig_vp.add_subplot(133)
+                            else:
+                                fig_vp = plt.figure(figsize=(15.0, 5.7))
+                                ax_vpt = fig_vp.add_subplot(121)
+                                ax_vpr = fig_vp.add_subplot(122)
+                                ax_vpf = None
                             _plot_violin_panel(
                                 ax_vpt, trans_violin, paper_vlabels, violin_colors,
                                 'Translation error (m)',
@@ -2203,11 +2557,80 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
                                 'Rotation error (deg)',
                                 ylim=VIOLIN_YLIM_RE,
                             )
+                            _annotate_violin_overflow(
+                                ax_vpt, raw_trans_violin, VIOLIN_YLIM_TE[1],
+                                r'1\,\mathrm{m}')
+                            _annotate_violin_overflow(
+                                ax_vpr, raw_rot_violin, VIOLIN_YLIM_RE[1],
+                                r'10^\circ')
+                            if ax_vpf is not None:
+                                x_fail = np.arange(len(violin_types))
+                                fail_width = 0.38
+                                raw_fail = [reg_overall[v][0] for v in violin_types]
+                                joint_fail = [localization_overall[v][0] for v in violin_types]
+                                raw_fail_plot = [
+                                    0.0 if not math.isfinite(value) else value
+                                    for value in raw_fail
+                                ]
+                                joint_fail_plot = [
+                                    0.0 if not math.isfinite(value) else value
+                                    for value in joint_fail
+                                ]
+                                raw_bars = ax_vpf.bar(
+                                    x_fail - fail_width / 2.0, raw_fail_plot,
+                                    fail_width, label='Registration', color='#8172b2'
+                                )
+                                joint_bars = ax_vpf.bar(
+                                    x_fail + fail_width / 2.0, joint_fail_plot,
+                                    fail_width, label='Joint localization', color='#c44e52'
+                                )
+                                ax_vpf.set_ylabel('Failure rate')
+                                ax_vpf.set_ylim(0.0, 1.05)
+                                ax_vpf.set_yticks(np.linspace(0.0, 1.0, 6))
+                                ax_vpf.set_yticklabels(
+                                    [r'{}\%'.format(int(value * 100))
+                                     for value in np.linspace(0.0, 1.0, 6)]
+                                )
+                                ax_vpf.set_xticks(x_fail)
+                                ax_vpf.set_xticklabels(
+                                    paper_vlabels, rotation=35, ha='right',
+                                    fontsize=PAPER_TICK_FONTSIZE
+                                )
+                                ax_vpf.legend(loc='upper left', fontsize='small')
+                                for x_i, raw_value, joint_value in zip(
+                                        x_fail, raw_fail, joint_fail):
+                                    if not (math.isfinite(raw_value) and
+                                            math.isfinite(joint_value)):
+                                        continue
+                                    ax_vpf.annotate(
+                                        r'{:.1f}/{:.1f}\%'.format(
+                                            raw_value * 100.0,
+                                            joint_value * 100.0),
+                                        xy=(x_i, max(raw_value, joint_value)),
+                                        xytext=(0, 3),
+                                        textcoords='offset points',
+                                        ha='center',
+                                        va='bottom',
+                                        fontsize=8,
+                                        clip_on=False,
+                                    )
+                                _style_paper_axes(ax_vpf)
+                                figure_title = (
+                                    'Penalized errors with overflow and failure rates{}'.format(ms)
+                                )
+                            else:
+                                figure_title = 'TE and RE distributions over all poses{}'.format(ms)
                             fig_vp.suptitle(
-                                'TE and RE distributions over all poses{}'.format(ms),
-                                fontsize=VIOLIN_SUPTITLE_FONTSIZE, y=VIOLIN_SUPTITLE_Y, fontweight='semibold',
+                                figure_title,
+                                fontsize=VIOLIN_SUPTITLE_FONTSIZE,
+                                y=VIOLIN_SUPTITLE_Y,
+                                fontweight='semibold',
                             )
-                            _finalize_violin_figure(fig_vp, bottom_pad=0.36)
+                            _finalize_violin_figure(
+                                fig_vp,
+                                bottom_pad=0.36,
+                                top_pad=0.82 if mode == 'penalized' else 0.86,
+                            )
                             _save_png(
                                 fig_vp,
                                 os.path.join(paper_dir_v, 'overall_te_re_violins{}.png'.format(plot_suffix + png_fs)),

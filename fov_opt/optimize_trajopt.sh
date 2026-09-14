@@ -3,9 +3,9 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-default_manifold_bin="/home/shekoufeh/fov/My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory"
+default_manifold_bin="$(cd "${root_dir}/.." && pwd)/My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory"
 default_best_params="${root_dir}/fov_opt/optuna/optuna_best_params.yaml"
-default_esdf="/home/shekoufeh/fov/FIF_ws/src/rpg_information_field/act_map_exp/exp_data/warehouse_voxblox/tsdf_esdf_max10.vxblx"
+default_esdf="${root_dir}/act_map_exp/exp_data/warehouse_voxblox/tsdf_esdf_max10.vxblx"
 
 usage() {
   cat <<USAGE
@@ -17,6 +17,8 @@ Usage: $(basename "$0") [--map r2_a20|r1_a30] [--full] [optimize.sh args...]
   --full:  use trace/traj_opt_<map>/traj_opt (full pose+yaw planned traces).
   --output-dir-name NAME:
            forwarded to optimize.sh; changes the output subdirectory name.
+  --trajectory-jacobian-step VALUE:
+           raw continuity parameter; effective lambda is 0.5 * VALUE.
   --with-ray-occlusion / --with-occlusion:
            enable ESDF ray-based occlusion filtering (default).
   --without-ray-occlusion / --without-occlusion:
@@ -29,12 +31,12 @@ Auto-configures:
   - trace root
   - points3D.txt
   - best params YAML
-  - ESDF map (hardcoded default path)
-  - manifold binary (hardcoded default path)
+  - ESDF map (workspace-relative default path)
+  - manifold binary (workspace-relative default path)
 
 Forwards all other arguments to optimize.sh (e.g. --summarize or explicit view names).
 
-Env: same as optimize.sh for tuning/summary options. This wrapper hardcodes
+Env: same as optimize.sh for tuning/summary options. This wrapper resolves
      FOV_MANIFOLD_BIN, defaults FOV_BEST_PARAMS_YAML to the local optuna best
      params file, and enables FOV_OPT_ESDF_PATH by default unless disabled.
 USAGE

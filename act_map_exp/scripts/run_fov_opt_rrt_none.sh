@@ -2,11 +2,11 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root_dir="$(cd "${script_dir}/../../.." && pwd)"
-workspace_root="$(cd "${root_dir}/../../.." && pwd)"
+root_dir="$(cd "${script_dir}/../.." && pwd)"
+workspace_root="$(cd "${root_dir}/.." && pwd)"
 
 manifold_bin="${FOV_MANIFOLD_BIN:-${workspace_root}/My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory}"
-default_trace_root="${root_dir}/act_map_exp/trace_r2_a20"
+default_trace_root="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
 trace_root="${FOV_TRACE_ROOT:-${default_trace_root}}"
 default_points3d_r2="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r2_a20/sparse/0/points3D.txt"
 default_points3d_r1="${root_dir}/act_map_exp/exp_data/warehouse_base_model_r1_a30/sparse/0/points3D.txt"
@@ -40,6 +40,7 @@ run_with_timing() {
   local runtime_file="${out_dir}/optimization_time_sec.txt"
   python3 - "${out_dir}" "${runtime_file}" "$@" <<'PY'
 import os
+import json
 import subprocess
 import sys
 import time
@@ -47,6 +48,49 @@ import time
 out_dir = sys.argv[1]
 runtime_file = sys.argv[2]
 cmd = sys.argv[3:]
+
+manifest_keys = [
+    "FOV_OPT_MAX_ITERATION",
+    "FOV_OPT_KS",
+    "FOV_OPT_KS_TRANSITION_DEG",
+    "FOV_OPT_BASE_STEP_SCALE",
+    "FOV_OPT_MIN_STEP_DEG",
+    "FOV_OPT_MAX_STEP_DEG",
+    "FOV_OPT_STEP_NORM_MODE",
+    "FOV_OPT_TRAJECTORY_JACOBIAN_STEP",
+    "FOV_OPT_FOV_SCHEDULE",
+    "FOV_OPT_OCCLUSION_BACKEND",
+    "FOV_OPT_VISIBILITY_DEPTHMAP_PATH",
+    "FOV_OPT_DEPTHMAP_PATH",
+    "FOV_OPT_VISMAP_MIN_DIST",
+    "FOV_OPT_VISMAP_MAX_DIST",
+    "FOV_OPT_DEPTHMAP_MIN_DIST",
+    "FOV_OPT_DEPTHMAP_MAX_DIST",
+    "FOV_OPT_ESDF_PATH",
+    "FOV_OPT_ESDF_THRESHOLD",
+    "FOV_OPT_ESDF_USE_INTERP",
+    "FOV_OPT_ESDF_RAY_STEP_SCALE",
+    "FOV_OPT_ESDF_RAY_MIN_STEP",
+    "FOV_OPT_ESDF_RAY_MAX_STEP",
+    "FOV_OPT_ESDF_ENDPOINT_MARGIN",
+    "FOV_OPT_ESDF_UNKNOWN_IS_OCCLUDED",
+    "FOV_OPT_WARM_START",
+    "FOV_OPT_WARM_START_FILE",
+]
+raw_weight = os.environ.get("FOV_OPT_TRAJECTORY_JACOBIAN_STEP", "0.5")
+try:
+    effective_lambda = 0.5 * float(raw_weight)
+except ValueError:
+    effective_lambda = None
+manifest = {
+    "command": cmd,
+    "environment": {key: os.environ[key] for key in manifest_keys if key in os.environ},
+    "effective_smoothness_lambda": effective_lambda,
+}
+os.makedirs(out_dir, exist_ok=True)
+with open(os.path.join(out_dir, "optimization_run_manifest.json"), "w") as f:
+    json.dump(manifest, f, indent=2, sort_keys=True)
+    f.write("\n")
 
 start = time.time()
 proc = subprocess.Popen(cmd)
@@ -129,16 +173,74 @@ run_with_persistent_worker_timing() {
     return 1
   fi
 
-  python3 - "${runtime_file}" "${start_ns}" "${end_ns}" <<'PY'
+  python3 - "${out_dir}" "${runtime_file}" "${start_ns}" "${end_ns}" \
+    "${input_dir}" "${points3d}" "${warm_start_flag}" "${warm_start_file}" <<'PY'
+import json
+import os
 import sys
 
-runtime_file = sys.argv[1]
-start_ns = int(sys.argv[2])
-end_ns = int(sys.argv[3])
+out_dir = sys.argv[1]
+runtime_file = sys.argv[2]
+start_ns = int(sys.argv[3])
+end_ns = int(sys.argv[4])
+input_dir = sys.argv[5]
+points3d = sys.argv[6]
+warm_start_flag = sys.argv[7]
+warm_start_file = sys.argv[8]
 elapsed = (end_ns - start_ns) / 1e9
 
 with open(runtime_file, "w") as f:
     f.write("{:.6f}\n".format(elapsed))
+
+manifest_keys = [
+    "FOV_OPT_MAX_ITERATION",
+    "FOV_OPT_KS",
+    "FOV_OPT_KS_TRANSITION_DEG",
+    "FOV_OPT_BASE_STEP_SCALE",
+    "FOV_OPT_MIN_STEP_DEG",
+    "FOV_OPT_MAX_STEP_DEG",
+    "FOV_OPT_STEP_NORM_MODE",
+    "FOV_OPT_TRAJECTORY_JACOBIAN_STEP",
+    "FOV_OPT_FOV_SCHEDULE",
+    "FOV_OPT_OCCLUSION_BACKEND",
+    "FOV_OPT_VISIBILITY_DEPTHMAP_PATH",
+    "FOV_OPT_DEPTHMAP_PATH",
+    "FOV_OPT_VISMAP_MIN_DIST",
+    "FOV_OPT_VISMAP_MAX_DIST",
+    "FOV_OPT_DEPTHMAP_MIN_DIST",
+    "FOV_OPT_DEPTHMAP_MAX_DIST",
+    "FOV_OPT_ESDF_PATH",
+    "FOV_OPT_ESDF_THRESHOLD",
+    "FOV_OPT_ESDF_USE_INTERP",
+    "FOV_OPT_ESDF_RAY_STEP_SCALE",
+    "FOV_OPT_ESDF_RAY_MIN_STEP",
+    "FOV_OPT_ESDF_RAY_MAX_STEP",
+    "FOV_OPT_ESDF_ENDPOINT_MARGIN",
+    "FOV_OPT_ESDF_UNKNOWN_IS_OCCLUDED",
+    "FOV_OPT_WARM_START",
+    "FOV_OPT_WARM_START_FILE",
+]
+raw_weight = os.environ.get("FOV_OPT_TRAJECTORY_JACOBIAN_STEP", "0.5")
+try:
+    effective_lambda = 0.5 * float(raw_weight)
+except ValueError:
+    effective_lambda = None
+manifest = {
+    "command": {
+        "mode": "persistent_depthmap_worker",
+        "input_dir": input_dir,
+        "points3d": points3d,
+        "warm_start": warm_start_flag,
+        "warm_start_file": warm_start_file,
+    },
+    "environment": {
+        key: os.environ[key] for key in manifest_keys if key in os.environ
+    },
+    "effective_smoothness_lambda": effective_lambda,
+}
+with open(os.path.join(out_dir, "optimization_run_manifest.json"), "w") as f:
+    json.dump(manifest, f, indent=2, sort_keys=True)
+    f.write("\n")
 PY
 }
 
@@ -228,11 +330,11 @@ done
 if [[ -n "${dataset}" ]]; then
   case "${dataset}" in
     r2_a20)
-      trace_root="${root_dir}/act_map_exp/trace_r2_a20"
+      trace_root="${root_dir}/act_map_exp/trace/traj_opt_r2_a20/traj_opt_xyz"
       points3d="${default_points3d_r2}"
       ;;
     r1_a30)
-      trace_root="${root_dir}/act_map_exp/trace_r1_a30"
+      trace_root="${root_dir}/act_map_exp/trace/traj_opt_r1_a30/traj_opt_xyz"
       points3d="${default_points3d_r1}"
       ;;
     *)

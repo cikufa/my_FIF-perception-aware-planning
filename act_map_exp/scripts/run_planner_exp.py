@@ -472,8 +472,19 @@ if __name__ == '__main__':
             def _append_opt_entries(opt_dir):
                 abs_opt_path_yaw = _resolve_optimized_dir(opt_dir)
                 if abs_opt_path_yaw is not None:
+                    optimized_leaf = os.path.basename(
+                        os.path.normpath(abs_opt_path_yaw))
+                    # Preserve legacy registration names for the two historical
+                    # folder names. Custom optimized folders get distinct COLMAP
+                    # database/model names, preventing one experiment from
+                    # overwriting another in the shared base-model workspace.
+                    optimized_entry_name = (
+                        'optimized'
+                        if optimized_leaf in _DEFAULT_OPTIMIZED_DIR_NAMES
+                        else optimized_leaf
+                    )
                     var_entries.append({
-                        'name': 'optimized',
+                        'name': optimized_entry_name,
                         'type': 'optimized_path_yaw',
                         'outdir': abs_opt_path_yaw,
                         'cfg_fn': None,
