@@ -3,7 +3,7 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-default_manifold_bin="$(cd "${root_dir}/.." && pwd)/My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory"
+manifold_bin="${FOV_MANIFOLD_BIN:-${root_dir}/../My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory}"
 default_best_params="${root_dir}/fov_opt/optuna/optuna_best_params.yaml"
 default_esdf="${root_dir}/act_map_exp/exp_data/warehouse_voxblox/tsdf_esdf_max10.vxblx"
 
@@ -15,6 +15,8 @@ Usage: $(basename "$0") [--map r2_a20|r1_a30] [--full] [optimize.sh args...]
            (xyz-only / none baselines, same role as RRT top_none).
   --map:   choose dataset/map root. Default: r1_a30.
   --full:  use trace/traj_opt_<map>/traj_opt (full pose+yaw planned traces).
+  --trace-root PATH: use the given planned-trajectory tree.
+  --points3d PATH: use the given COLMAP points3D.txt.
   --output-dir-name NAME:
            forwarded to optimize.sh; changes the output subdirectory name.
   --trajectory-jacobian-step VALUE:
@@ -46,6 +48,8 @@ map_name="${FOV_TRAJOPT_MAP:-r1_a30}"
 use_full=false
 occlusion_mode="with"
 esdf_override=""
+trace_override="${FOV_TRACE_ROOT:-}"
+points_override="${FOV_POINTS3D:-}"
 extra_args=()
 
 while [[ $# -gt 0 ]]; do
@@ -56,6 +60,18 @@ while [[ $# -gt 0 ]]; do
         exit 2
       fi
       map_name="$2"
+      shift
+      ;;
+    --trace-root|--trace_root|--points3d)
+      if [[ $# -lt 2 ]]; then
+        echo "Missing value for $1" >&2
+        exit 2
+      fi
+      if [[ "$1" == "--points3d" ]]; then
+        points_override="$2"
+      else
+        trace_override="$2"
+      fi
       shift
       ;;
     --full)
@@ -105,6 +121,9 @@ if [[ "${use_full}" == "true" ]]; then
   trace_root="${trace_full}"
 fi
 
+trace_root="${trace_override:-${trace_root}}"
+points3d="${points_override:-${points3d}}"
+
 if [[ ! -d "${trace_root}" ]]; then
   echo "Trace root not found: ${trace_root}" >&2
   exit 1
@@ -114,11 +133,11 @@ if [[ ! -f "${points3d}" ]]; then
   exit 1
 fi
 
-if [[ ! -x "${default_manifold_bin}" ]]; then
-  echo "Hardcoded manifold binary not found: ${default_manifold_bin}" >&2
+if [[ ! -x "${manifold_bin}" ]]; then
+  echo "Manifold binary not found: ${manifold_bin}" >&2
   exit 1
 fi
-export FOV_MANIFOLD_BIN="${default_manifold_bin}"
+export FOV_MANIFOLD_BIN="${manifold_bin}"
 if [[ -z "${FOV_BEST_PARAMS_YAML:-}" && -f "${default_best_params}" ]]; then
   export FOV_BEST_PARAMS_YAML="${default_best_params}"
 fi

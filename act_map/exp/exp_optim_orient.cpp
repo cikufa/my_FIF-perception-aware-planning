@@ -289,7 +289,7 @@ TODO:/* kernel initializaton */
     
   //   delete manifold;
 
-  // }
+  }
   // brute_force_search_average_time_us=brute_force_search_total_time_us/kNCompute;  //  /(x_resolution*y_resolution*z_resolution);
 	// brute_force_avg_time_file<<std::to_string(brute_force_search_average_time_us)<<std::endl;
 	// // std::cout<<"brute_force_monte_carlo_average_time is "<<brute_force_search_average_time_us<<" [us]"<<std::endl;
@@ -448,4 +448,5 @@ TODO:/* kernel initializaton */
   }
   res_appr_trace_closed.save(FLAGS_abs_trace_dir);
   res_appr_trace_worst.save(FLAGS_abs_trace_dir);
+  return 0;
 }

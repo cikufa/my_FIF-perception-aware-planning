@@ -343,7 +343,7 @@ def main():
     paper_dir.mkdir(parents=True, exist_ok=True)
 
     rc('font', **{'serif': ['Cardo'], 'size': 13})
-    rc('text', usetex=True)
+    rc('text', usetex=bool(shutil.which('latex') and shutil.which('dvipng')))
 
     all_errors = OrderedDict(
         (map_key, _load_map(repo_root, map_key, args.optimized_subdir))

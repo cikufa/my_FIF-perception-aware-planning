@@ -1,0 +1,465 @@
+diff --git a/act_map/exp/exp_optim_orient.cpp b/act_map/exp/exp_optim_orient.cpp
+index ee4d252..d54351b 100644
+--- a/act_map/exp/exp_optim_orient.cpp
++++ b/act_map/exp/exp_optim_orient.cpp
+@@ -289,7 +289,7 @@ TODO:/* kernel initializaton */
+     
+   //   delete manifold;
+ 
+-  // }
++  }
+   // brute_force_search_average_time_us=brute_force_search_total_time_us/kNCompute;  //  /(x_resolution*y_resolution*z_resolution);
+ 	// brute_force_avg_time_file<<std::to_string(brute_force_search_average_time_us)<<std::endl;
+ 	// // std::cout<<"brute_force_monte_carlo_average_time is "<<brute_force_search_average_time_us<<" [us]"<<std::endl;
+@@ -448,4 +448,5 @@ TODO:/* kernel initializaton */
+   }
+   res_appr_trace_closed.save(FLAGS_abs_trace_dir);
+   res_appr_trace_worst.save(FLAGS_abs_trace_dir);
++  return 0;
+ }
+diff --git a/act_map_exp/CMakeLists.txt b/act_map_exp/CMakeLists.txt
+index 267af5e..50f7404 100644
+--- a/act_map_exp/CMakeLists.txt
++++ b/act_map_exp/CMakeLists.txt
+@@ -4,8 +4,9 @@ project(act_map_exp)
+ find_package(catkin_simple REQUIRED)
+ catkin_simple(ALL_DEPS_REQUIRED)
+ find_package(OpenCV REQUIRED)
++find_package(Ceres 1.14 REQUIRED)
+ 
+-include_directories(${OMPL_INCLUDE_DIRS})
++include_directories(${OMPL_INCLUDE_DIRS} ${CERES_INCLUDE_DIRS})
+ 
+ add_definitions(-std=c++11 -Wall -Wextra -Wno-unused-parameter)
+ 
+@@ -52,8 +53,10 @@ cs_add_executable(rrt_info_viz_node src/rrt_info_viz_node.cpp)
+ target_link_libraries(rrt_info_viz_node ${PROJECT_NAME})
+ 
+ # static trajectory comparison visualizer
+-cs_add_executable(static_traj_compare_viz_node src/static_traj_compare_viz_node.cpp)
+-target_link_libraries(static_traj_compare_viz_node ${PROJECT_NAME})
++if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/static_traj_compare_viz_node.cpp")
++  cs_add_executable(static_traj_compare_viz_node src/static_traj_compare_viz_node.cpp)
++  target_link_libraries(static_traj_compare_viz_node ${PROJECT_NAME})
++endif()
+ 
+ # mesh generator caller
+ cs_add_executable(call_generate_mesh_node src/call_generate_mesh_node.cpp)
+diff --git a/act_map_exp/colmap_scripts/calculate_pose_errors.py b/act_map_exp/colmap_scripts/calculate_pose_errors.py
+index 5d6087e..a1659fd 100755
+--- a/act_map_exp/colmap_scripts/calculate_pose_errors.py
++++ b/act_map_exp/colmap_scripts/calculate_pose_errors.py
+@@ -7,29 +7,12 @@ import numpy as np
+ from colorama import Fore, init
+ 
+ import utils.exp_utils as eu
++from my_render_ue import standardTwcToUEPose
+ from utils.colmap_read_model import read_images_binary
+ import math
+ 
+ init(autoreset=True)
+ 
+-def rotmat_to_euler_ue(R):
+-    """Convert rotation matrix to Unreal Engine (Pitch, Yaw, Roll) in degrees"""
+-    # Unreal Engine convention: Pitch (X), Yaw (Z), Roll (Y) ?
+-    # Assuming Z-up in UE
+-    sy = -R[2, 0]
+-    cy = np.sqrt(1 - sy**2)
+-
+-    if cy > 1e-6:
+-        pitch = np.arctan2(R[2,1], R[2,2])
+-        yaw = np.arcsin(sy)
+-        roll = np.arctan2(R[1,0], R[0,0])
+-    else:
+-        pitch = 0
+-        yaw = np.arcsin(sy)
+-        roll = np.arctan2(-R[0,1], R[1,1])
+-    
+-    return np.rad2deg([pitch, yaw, roll])
+-
+ def _rot_err_deg_from_R(R):
+     """Return rotation error (deg) from a rotation matrix."""
+     val = 0.5 * (np.trace(R) - 1.0)
+@@ -123,12 +106,7 @@ if __name__ == '__main__':
+                 # print("TWC gt\n",Twc_gt, "\nTWC reg\n",Twc_reg)
+                 te, re = eu.calPoseError(Twc_gt, Twc_reg)
+ 
+-                # Convert Twc_reg to UE format
+-                pos = Twc_reg[0:3, 3]  # XYZ
+-                R = Twc_reg[0:3, 0:3]
+-                pitch, yaw, roll = rotmat_to_euler_ue(R)
+-                Twc_reg_ue = [*pos, pitch, yaw, roll]
+-                ue_poses_list.append((img_nm, Twc_reg_ue))
++                ue_poses_list.append((img_nm, standardTwcToUEPose(Twc_reg)))
+                 gt_Twc_list.append(Twc_gt)
+                 est_Twc_list.append(Twc_reg)
+                 reg_indices.append(idx)
+diff --git a/act_map_exp/colmap_scripts/my_render_ue.py b/act_map_exp/colmap_scripts/my_render_ue.py
+index c3709d3..4ae9cd1 100755
+--- a/act_map_exp/colmap_scripts/my_render_ue.py
++++ b/act_map_exp/colmap_scripts/my_render_ue.py
+@@ -5,7 +5,8 @@ import time
+ import numpy as np
+ from datetime import datetime
+ from tqdm import tqdm
+-import unrealcv 
++from io import BytesIO
++from PIL import Image
+ 
+ #from unrealengine 
+ 
+@@ -122,7 +123,22 @@ def ue_to_colmap_pose(xyz, pyr):
+     qtvec_i = TwcToColmapQT(Twc)
+     return qtvec_i
+ 
++def standardTwcToUEPose(Twc):
++    pose = getT_wue_w() @ Twc @ getT_c_cue()
++    R = pose[:3, :3]
++    pitch = np.arcsin(np.clip(R[2, 0], -1, 1))
++    if abs(np.cos(pitch)) > 1e-8:
++        yaw = np.arctan2(R[1, 0], R[0, 0])
++        roll = -np.arctan2(R[2, 1], R[2, 2])
++    else:
++        yaw = np.arctan2(-R[0, 1], R[1, 1])
++        roll = 0.0
++    return np.r_[pose[:3, 3], np.rad2deg([pitch, yaw, roll])]
++
++
+ def main():
++    import unrealcv
++
+     parser = argparse.ArgumentParser(description="Render images from UE poses for COLMAP")
+     parser.add_argument('ue_pose_txt', help="Input pose file (timestamp x y z pitch yaw roll)")
+     parser.add_argument('--width', type=int, default=640, help="Image width")
+@@ -142,10 +158,10 @@ def main():
+     focal = calculate_focal_length(args.width, args.fov)
+     cx, cy = args.width/2, args.height/2
+ 
+-    # Connect to UnrealCV
+-    # client = unrealcv.Client(('localhost', 9000), timeout=15) 
+-    client = unrealcv.Client(('localhost', 9000))    
+-   
++    # Requests return image bytes, including when the renderer runs on another machine.
++    host = os.environ.get("UNREALCV_HOST", "localhost")
++    port = int(os.environ.get("UNREALCV_PORT", "9000"))
++    client = unrealcv.Client((host, port))
+     client.connect()
+     if not client.isconnected():
+         raise ConnectionError("Failed to connect to UnrealCV")
+@@ -169,14 +185,32 @@ def main():
+             )
+ 
+             # Rest of your pose capture logic...
+-            client.request(f'vset /camera/0/location {xyz[0]*100} {xyz[1]*100} {xyz[2]*100}')
+-            
+             pyr = [round(v, 2) for v in pyr]
+-            client.request(f'vset /camera/0/rotation {pyr[0]} {pyr[1]} {pyr[2]}')
++            location = " ".join(f"{value * 100:.6f}" for value in xyz)
++            rotation = " ".join(f"{value:.2f}" for value in pyr)
++            for command in (f"vset /camera/0/location {location}",
++                            f"vset /camera/0/rotation {rotation}"):
++                response = client.request(command)
++                if response not in ("ok", b"ok"):
++                    raise RuntimeError(f"UnrealCV rejected {command}: {response!r}")
+             print(xyz, "  , rot:  ",pyr)
+             time.sleep(args.sleep)
+ 
+-            img_data = client.request('vget /camera/0/lit png')
++            for attempt in range(2):
++                img_data = client.request('vget /camera/0/lit png')
++                with Image.open(BytesIO(img_data)) as frame:
++                    if frame.size != (args.width, args.height):
++                        raise RuntimeError(
++                            f"UnrealCV returned {frame.size}; configured "
++                            f"{args.width}x{args.height} intrinsics")
++                    uniform = all(lo == hi for lo, hi in frame.convert("RGB").getextrema())
++                if not uniform:
++                    break
++                if attempt == 0:
++                    print(f"Uniform RGB at {img_name}; retrying the same pose once.")
++                    time.sleep(max(1.0, args.sleep))
++                else:
++                    print(f"Uniform RGB persisted at {img_name}; keeping the requested query.")
+             with open(os.path.join(img_dir, img_name), 'wb') as f:
+                 f.write(img_data)
+    
+@@ -191,4 +225,4 @@ def main():
+ 
+ 
+ if __name__ == "__main__":
+-    main()
+\ No newline at end of file
++    main()
+diff --git a/act_map_exp/colmap_scripts/register_images_to_model.py b/act_map_exp/colmap_scripts/register_images_to_model.py
+index 27db342..eca6562 100755
+--- a/act_map_exp/colmap_scripts/register_images_to_model.py
++++ b/act_map_exp/colmap_scripts/register_images_to_model.py
+@@ -5,7 +5,6 @@ import argparse
+ from colorama import Fore, init
+ from datetime import datetime
+ import subprocess
+-import shlex
+ import sqlite3
+ from shutil import copy2
+ 
+@@ -200,13 +199,17 @@ if __name__ == '__main__':
+     eu.createDir(base_sparse_outdir)
+     eu.dumpArgsAsJson(base_sparse_outdir, args)
+     print(Fore.GREEN + "Step 3: Localize new images.")
+-    registration_cmd = ("colmap image_registrator --database_path {} "
+-                        "--Mapper.abs_pose_min_num_inliers {} "
+-                        "--Mapper.ba_refine_focal_length {} "
+-                        "--Mapper.ba_refine_extra_params {} "
+-                        "--input_path {} --output_path {} --log_level 1").format(
+-                            new_base_db, args.min_num_inliers,
+-                            ba_refine_focal_length, ba_refine_extra_params,
+-                            base_model_dir, base_sparse_outdir)
+-    subprocess.call(shlex.split(registration_cmd))
++    help_text = subprocess.check_output(["colmap", "image_registrator", "-h"], universal_newlines=True)
++    if "--import_path" in help_text:
++        input_flag, output_flag = "--import_path", "--export_path"
++    else:
++        input_flag, output_flag = "--input_path", "--output_path"
++    subprocess.check_call([
++        "colmap", "image_registrator",
++        "--database_path", new_base_db,
++        "--Mapper.abs_pose_min_num_inliers", str(args.min_num_inliers),
++        "--Mapper.ba_refine_focal_length", str(ba_refine_focal_length),
++        "--Mapper.ba_refine_extra_params", str(ba_refine_extra_params),
++        input_flag, base_model_dir, output_flag, base_sparse_outdir,
++    ])
+     cu.convertModel(base_sparse_outdir, 'TXT')
+diff --git a/act_map_exp/colmap_scripts/utils/colmap_utils.py b/act_map_exp/colmap_scripts/utils/colmap_utils.py
+index a523ebd..879f458 100644
+--- a/act_map_exp/colmap_scripts/utils/colmap_utils.py
++++ b/act_map_exp/colmap_scripts/utils/colmap_utils.py
+@@ -8,9 +8,6 @@ import shlex
+ import sqlite3
+ from tqdm import tqdm
+ import shutil
+-import torch
+-
+-from .torch_matchers import mutual_nn_matcher
+ from .colmap_read_model import CAMERA_MODELS, CAMERA_MODEL_IDS
+ from .colmap_read_model import read_cameras_binary, read_images_binary, read_points3d_binary
+ 
+@@ -130,7 +127,9 @@ def extractFeaturesFromImages(database, img_dir, input_imgs_rel_path, method,
+             f.writelines([v+'\n' for v in input_imgs_rel_path])
+         extract_cmd = ('colmap feature_extractor --database_path {} --image_path {} '
+                        '--image_list_path {} ').format(database, img_dir, extr_img_list)
+-        subprocess.call(shlex.split(extract_cmd))
++        if os.environ.get("FIF_COLMAP_CPU") == "1":
++            extract_cmd += " --SiftExtraction.use_gpu 0"
++        subprocess.check_call(shlex.split(extract_cmd))
+     elif method in supported_custom_ftrs:
+         new_img_id_s = max(getImageIds(database)) + 1
+         new_cam_id_s = max(getCameraIds(database)) + 1
+@@ -189,7 +188,9 @@ def matchFeaturesInList(database, img_dir, match_list, method, sift_match_option
+     for k, v in sift_match_options.params.items():
+         matcher_import_cmd += " --{} {}".format(sift_match_options.pref+k, v)
+ 
+-    subprocess.call(shlex.split(matcher_import_cmd))
++    if os.environ.get("FIF_COLMAP_CPU") == "1":
++        matcher_import_cmd += " --SiftMatching.use_gpu 0"
++    subprocess.check_call(shlex.split(matcher_import_cmd))
+ 
+ 
+ def importCustomFeatures(image_names, image_ids, img_dir, database, method):
+@@ -239,6 +240,9 @@ def addImagesAndCameras(database, names, image_ids, camera_ids):
+ 
+ 
+ def matchCustomFeatures(img_nm_to_id, img_dir, match_list, database, method):
++    import torch
++    from .torch_matchers import mutual_nn_matcher
++
+     connection = sqlite3.connect(database)
+     cursor = connection.cursor()
+     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+@@ -351,7 +355,7 @@ def writeEmptyImageList(in_fn, out_fn):
+ def convertModel(md, output_type):
+     convert_cmd = ("colmap model_converter --input_path {} "
+                    "--output_path {} --output_type {}").format(md, md, output_type)
+-    subprocess.call(shlex.split(convert_cmd))
++    subprocess.check_call(shlex.split(convert_cmd))
+ 
+ 
+ def cleanModel(md, clean_type):
+diff --git a/act_map_exp/scripts/analyze_pose_errors.py b/act_map_exp/scripts/analyze_pose_errors.py
+index 46cebdd..0d3b099 100755
+--- a/act_map_exp/scripts/analyze_pose_errors.py
++++ b/act_map_exp/scripts/analyze_pose_errors.py
+@@ -114,7 +114,7 @@ def _filter_cfg_for_optimized(cfg):
+                     vals.pop(opt_key, None)
+ 
+ rc('font', **{'serif': ['Cardo'], 'size': 20})
+-rc('text', usetex=True)
++rc('text', usetex=bool(shutil.which('latex') and shutil.which('dvipng')))
+ 
+ def _replaceNan(values, rep):
+     return [rep if math.isnan(v) else v for v in values]
+@@ -1221,16 +1221,30 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
+     twc_fns = [v[3] for v in valid_entries]
+     print("Going to analyze variations {}".format(subdir_nms))
+ 
+-    # load pose errors
++    # Load the per-image errors and align them with the render selection.
+     times = []
+     trans_e_m = []
+     rot_e_deg = []
++    raw_rot_e_deg = []
+     for idx, v in enumerate(subdirs):
+         print("- Process {}...".format(v))
+         pose_e_f_i = pose_e_fns[idx]
+         _, trans_e_i, rot_e_i = _loadPoseError(
+             pose_e_f_i, ana_cfg['max_trans_e_m'], ana_cfg['max_rot_e_deg'])
++        _, _, raw_rot_e_i = _loadPoseError(pose_e_f_i)
+         times_i, _ = _loadPoses(twc_fns[idx])
++        n_queries = len(trans_e_i)
++        subset = os.path.join(v, 'rendering', 'render_poses_subset.txt')
++        if n_queries and n_queries < len(times_i) and os.path.isfile(subset):
++            with open(subset) as stream:
++                n_rendered = sum(1 for line in stream
++                                 if line.strip() and not line.lstrip().startswith('#'))
++            if n_rendered == n_queries:
++                # The renderer selects these evenly spaced indices, including endpoints.
++                last = len(times_i) - 1
++                indices = [0] if n_queries == 1 else [
++                    (i * last) // (n_queries - 1) for i in range(n_queries)]
++                times_i = [times_i[i] for i in indices]
+ 
+         assert len(times_i) == len(trans_e_i), "{}: {} vs {}".format(
+             v, len(times_i), len(trans_e_i))
+@@ -1238,6 +1252,7 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
+             v, len(times_i), len(rot_e_i))
+         trans_e_m.append(trans_e_i)
+         rot_e_deg.append(rot_e_i)
++        raw_rot_e_deg.append(raw_rot_e_i)
+         times.append(times_i)
+ 
+     fig = plt.figure(figsize=(16, 5))
+@@ -1272,11 +1287,11 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
+ 
+     reg_rows = []
+     for idx, nm in enumerate(subdir_nms):
+-        total = len(rot_e_deg[idx])
++        total = len(raw_rot_e_deg[idx])
+         if total == 0:
+             reg_rows.append((nm, float('nan'), float('nan'), 0, 0))
+             continue
+-        n_failed = sum([1 for v in rot_e_deg[idx] if math.isnan(v)])
++        n_failed = sum([1 for v in raw_rot_e_deg[idx] if math.isnan(v)])
+         nonreg_ratio = 1.0 * n_failed / total
+         reg_ratio = 1.0 - nonreg_ratio
+         reg_rows.append((nm, nonreg_ratio, reg_ratio, n_failed, total))
+@@ -1562,7 +1577,9 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
+             ordered_types = sorted(set(acc_trans_e.keys()) | set(acc_rot_e.keys()))
+     if EXCLUDE_OPTIMIZED and ordered_types:
+         ordered_types = [v for v in ordered_types if v != OPTIMIZED_TYPE]
+-    plot_ordered_types = [t for t in ordered_types if t != 'along_path']
++    plot_ordered_types = [
++        t for t in ordered_types
++        if t != 'along_path' and (acc_trans_e.get(t) or acc_rot_e.get(t))]
+     mode_dirs = _ensure_mode_dirs(artifact_dir)
+     plot_max_trans_e = 1.2 * base_ana_cfg['hist_max_trans_e']
+     plot_max_rot_e = 1.2 * base_ana_cfg['hist_max_rot_e']
+diff --git a/act_map_exp/scripts/generate_minimal_localization_results.py b/act_map_exp/scripts/generate_minimal_localization_results.py
+index 154a741..13303e3 100644
+--- a/act_map_exp/scripts/generate_minimal_localization_results.py
++++ b/act_map_exp/scripts/generate_minimal_localization_results.py
+@@ -343,7 +343,7 @@ def main():
+     paper_dir.mkdir(parents=True, exist_ok=True)
+ 
+     rc('font', **{'serif': ['Cardo'], 'size': 13})
+-    rc('text', usetex=True)
++    rc('text', usetex=bool(shutil.which('latex') and shutil.which('dvipng')))
+ 
+     all_errors = OrderedDict(
+         (map_key, _load_map(repo_root, map_key, args.optimized_subdir))
+diff --git a/act_map_exp/scripts/generate_thresholded_localization_results.py b/act_map_exp/scripts/generate_thresholded_localization_results.py
+index 6e865bd..a9264d2 100644
+--- a/act_map_exp/scripts/generate_thresholded_localization_results.py
++++ b/act_map_exp/scripts/generate_thresholded_localization_results.py
+@@ -478,7 +478,7 @@ def main():
+     paper_dir.mkdir(parents=True, exist_ok=True)
+ 
+     rc('font', **{'serif': ['Cardo'], 'size': 12})
+-    rc('text', usetex=True)
++    rc('text', usetex=bool(shutil.which('latex') and shutil.which('dvipng')))
+ 
+     all_errors = OrderedDict(
+         (map_key, _load_map(repo_root, map_key, args.optimized_subdir))
+diff --git a/fov_opt/optimize_trajopt.sh b/fov_opt/optimize_trajopt.sh
+index a39c4be..b8ac60d 100755
+--- a/fov_opt/optimize_trajopt.sh
++++ b/fov_opt/optimize_trajopt.sh
+@@ -3,7 +3,7 @@
+ set -euo pipefail
+ 
+ root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+-default_manifold_bin="$(cd "${root_dir}/.." && pwd)/My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory"
++manifold_bin="${FOV_MANIFOLD_BIN:-${root_dir}/../My_FoV_Optimization/Manifold_cpp/build/manifold_test_trajectory}"
+ default_best_params="${root_dir}/fov_opt/optuna/optuna_best_params.yaml"
+ default_esdf="${root_dir}/act_map_exp/exp_data/warehouse_voxblox/tsdf_esdf_max10.vxblx"
+ 
+@@ -15,6 +15,8 @@ Usage: $(basename "$0") [--map r2_a20|r1_a30] [--full] [optimize.sh args...]
+            (xyz-only / none baselines, same role as RRT top_none).
+   --map:   choose dataset/map root. Default: r1_a30.
+   --full:  use trace/traj_opt_<map>/traj_opt (full pose+yaw planned traces).
++  --trace-root PATH: use the given planned-trajectory tree.
++  --points3d PATH: use the given COLMAP points3D.txt.
+   --output-dir-name NAME:
+            forwarded to optimize.sh; changes the output subdirectory name.
+   --trajectory-jacobian-step VALUE:
+@@ -46,6 +48,8 @@ map_name="${FOV_TRAJOPT_MAP:-r1_a30}"
+ use_full=false
+ occlusion_mode="with"
+ esdf_override=""
++trace_override="${FOV_TRACE_ROOT:-}"
++points_override="${FOV_POINTS3D:-}"
+ extra_args=()
+ 
+ while [[ $# -gt 0 ]]; do
+@@ -58,6 +62,18 @@ while [[ $# -gt 0 ]]; do
+       map_name="$2"
+       shift
+       ;;
++    --trace-root|--trace_root|--points3d)
++      if [[ $# -lt 2 ]]; then
++        echo "Missing value for $1" >&2
++        exit 2
++      fi
++      if [[ "$1" == "--points3d" ]]; then
++        points_override="$2"
++      else
++        trace_override="$2"
++      fi
++      shift
++      ;;
+     --full)
+       use_full=true
+       ;;
+@@ -105,6 +121,9 @@ if [[ "${use_full}" == "true" ]]; then
+   trace_root="${trace_full}"
+ fi
+ 
++trace_root="${trace_override:-${trace_root}}"
++points3d="${points_override:-${points3d}}"
++
+ if [[ ! -d "${trace_root}" ]]; then
+   echo "Trace root not found: ${trace_root}" >&2
+   exit 1
+@@ -114,11 +133,11 @@ if [[ ! -f "${points3d}" ]]; then
+   exit 1
+ fi
+ 
+-if [[ ! -x "${default_manifold_bin}" ]]; then
+-  echo "Hardcoded manifold binary not found: ${default_manifold_bin}" >&2
++if [[ ! -x "${manifold_bin}" ]]; then
++  echo "Manifold binary not found: ${manifold_bin}" >&2
+   exit 1
+ fi
+-export FOV_MANIFOLD_BIN="${default_manifold_bin}"
++export FOV_MANIFOLD_BIN="${manifold_bin}"
+ if [[ -z "${FOV_BEST_PARAMS_YAML:-}" && -f "${default_best_params}" ]]; then
+   export FOV_BEST_PARAMS_YAML="${default_best_params}"
+ fi

@@ -7,28 +7,11 @@ import numpy as np
 from colorama import Fore, init
 
 import utils.exp_utils as eu
+from my_render_ue import standardTwcToUEPose
 from utils.colmap_read_model import read_images_binary
 import math
 
 init(autoreset=True)
-
-def rotmat_to_euler_ue(R):
-    """Convert rotation matrix to Unreal Engine (Pitch, Yaw, Roll) in degrees"""
-    # Unreal Engine convention: Pitch (X), Yaw (Z), Roll (Y) ?
-    # Assuming Z-up in UE
-    sy = -R[2, 0]
-    cy = np.sqrt(1 - sy**2)
-
-    if cy > 1e-6:
-        pitch = np.arctan2(R[2,1], R[2,2])
-        yaw = np.arcsin(sy)
-        roll = np.arctan2(R[1,0], R[0,0])
-    else:
-        pitch = 0
-        yaw = np.arcsin(sy)
-        roll = np.arctan2(-R[0,1], R[1,1])
-    
-    return np.rad2deg([pitch, yaw, roll])
 
 def _rot_err_deg_from_R(R):
     """Return rotation error (deg) from a rotation matrix."""
@@ -123,12 +106,7 @@ if __name__ == '__main__':
                 # print("TWC gt\n",Twc_gt, "\nTWC reg\n",Twc_reg)
                 te, re = eu.calPoseError(Twc_gt, Twc_reg)
 
-                # Convert Twc_reg to UE format
-                pos = Twc_reg[0:3, 3]  # XYZ
-                R = Twc_reg[0:3, 0:3]
-                pitch, yaw, roll = rotmat_to_euler_ue(R)
-                Twc_reg_ue = [*pos, pitch, yaw, roll]
-                ue_poses_list.append((img_nm, Twc_reg_ue))
+                ue_poses_list.append((img_nm, standardTwcToUEPose(Twc_reg)))
                 gt_Twc_list.append(Twc_gt)
                 est_Twc_list.append(Twc_reg)
                 reg_indices.append(idx)
