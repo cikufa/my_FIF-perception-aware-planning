@@ -1,0 +1,7 @@
+r1_a30: custom preparation, calibration, query selection, exact landmark subset and reference DB copy passed
+r2_a20: custom preparation, calibration, query selection, exact landmark subset and reference DB copy passed
+Real archived smoke: checker reproduced the saved query summary without changing archived outputs
+Three-query fixture: checker honored run-config baseline selection and retained failed queries
+Validation artifacts (configuration/checker only, no new localization experiment): /tmp/warehouse-runbook-validation-86s4w9pr
+Final document validation: 36 Bash examples passed bash -n; local file links exist.
+Quick-reference update: 41 total Bash examples passed syntax checks; four planner launcher paths and local document links verified. No experiment rerun.

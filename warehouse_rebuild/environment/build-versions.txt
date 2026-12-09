@@ -1,0 +1,22 @@
+my_FIF-perception-aware-planning 6b586f059c7b19ca3d16d2f00fb366bd0ccaa32d
+My_FoV_Optimization f4f8f0844d2c0116f3f589b8b1987f94765f1588
+colmap-3.7-source ea40ef9aecf98eec7e14bd6eeedd2a5381c6b46b
+ceres-1.14.0 facb199f3eda902360f9e1d5271372b7e54febe1
+cmake version 3.22.6
+melodic
+1.14.13
+COLMAP 3.8 -- Structure-from-Motion and Multi-View Stereo
+              (Commit ea40ef9 on 2022-01-26 without CUDA)
+
+Package: libeigen3-dev	Version: 3.3.4-4
+Package: libgflags-dev	Version: 2.2.1-1
+Package: libgoogle-glog-dev	Version: 0.3.5-1
+Package: libompl-dev	Version: 1.2.1+ds1-1build1
+Package: libopencv-dev	Version: 3.2.0+dfsg-4ubuntu0.1
+Package: libprotobuf-dev	Version: 3.0.0-9.1ubuntu1.1
+Package: libsuitesparse-dev	Version: 1:5.1.2-2
+Package: python-catkin-tools	Version: 0.6.1-1
+Package: python-vcstool	Version: 0.2.15-1
+Package: ros-melodic-ompl	Version: 1.4.2-5bionic.20191212.045602
+Package: ros-melodic-ros-base	Version: 1.4.1-0bionic.20230215.205719
+Voxblox c8066b04075d2fee509de295346b1c0b788c4f38
