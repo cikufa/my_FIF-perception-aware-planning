@@ -1,0 +1,50 @@
+# Five-variable planning: body xyz/yaw plus camera-centred pitch. Angles in degrees.
+T_BC:
+- 1
+- 0
+- 0
+- 0
+- 0
+- 0
+- 1
+- 0.3
+- 0
+- -1
+- 0
+- 0
+- 0
+- 0
+- 0
+- 1
+calculate_info_from_pc: false
+ceres_cost:
+- PosDynamic: 0.01
+- YawDynamic: 2.0
+- ESDF: 2e4
+- Info: 2.0
+- PitchDynamic: 2.0
+ceres_function_tolerance: 1e-6
+ceres_line_search_type: LBFGS
+ceres_max_iter: 100
+ceres_opt_type: JointYawPitch
+ceres_parameter_tolerance: 1e-8
+ceres_use_logger: true
+integral_cost_sample_dt: 0.1
+num_segments:
+- 5
+opt_type: Ceres
+second_stage_opt_yaw_only: false
+total_time: 10
+use_info_potential: true
+viz_every_iter_pause_sec: 0.0
+waypoints:
+- - -4.0
+  - 16.0
+  - 2.0
+  - 0.0
+  - 0.0
+- - -10.0
+  - 50.0
+  - 2.0
+  - 0.0
+  - 0.0

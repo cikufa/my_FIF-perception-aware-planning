@@ -18,7 +18,7 @@ namespace act_map_exp
 {
 template <typename T>
 QuadTrajOpt<T>::QuadTrajOpt(const ros::NodeHandle& nh, const ros::NodeHandle& pnh)
-  : PlannerBase<T>(nh, pnh), pos_poly_opt_(3), yaw_poly_opt_(1)
+  : PlannerBase<T>(nh, pnh), pos_poly_opt_(3), yaw_poly_opt_(1), pitch_poly_opt_(1)
 {
   readROSParams();
   resetPlannerState();
@@ -233,15 +233,18 @@ void QuadTrajOpt<T>::loadFromYaml(const std::string& param_fn)
   CHECK(node["waypoints"]);
   pos_wps_.clear();
   yaw_wps_.clear();
+  pitch_wps_.clear();
   VLOG(1) << "- read waypoints";
   for (const YAML::Node& wp : node["waypoints"])
   {
     constexpr double kDegToRad = M_PI / 180.0;
     CHECK(wp.IsSequence());
-    CHECK_EQ(wp.size(), 4u);
+    CHECK(wp.size() == 4u || wp.size() == 5u)
+        << "Waypoints are [x_m, y_m, z_m, yaw_deg, optional_camera_pitch_deg]";
     pos_wps_.emplace_back(
         Eigen::Vector3d(wp[0].as<double>(), wp[1].as<double>(), wp[2].as<double>()));
     yaw_wps_.emplace_back(wp[3].as<double>() * kDegToRad);
+    pitch_wps_.emplace_back(wp.size() == 5u ? wp[4].as<double>() * kDegToRad : 0.0);
     VLOG(1) << "--- pos: " << pos_wps_.back().transpose() << "; yaw: " << yaw_wps_.back();
   }
 
@@ -335,6 +338,7 @@ void QuadTrajOpt<T>::resetPlannerState()
   traj_opt_type_ = TrajOptType::kUnknown;
   pos_wps_.clear();
   yaw_wps_.clear();
+  pitch_wps_.clear();
   has_valid_traj_ = false;
 
   ceres_cost_to_weight_map_.clear();
@@ -383,6 +387,7 @@ void QuadTrajOpt<T>::setUpPolyTraj()
   VLOG(1) << "Total segment is " << total_seg;
   mtg::Vertex::Vector pos_vertices(total_seg + 1, mtg::Vertex(3));
   mtg::Vertex::Vector yaw_vertices(total_seg + 1, mtg::Vertex(1));
+  mtg::Vertex::Vector pitch_vertices(total_seg + 1, mtg::Vertex(1));
   size_t next_vert_idx = 0;
   for (size_t wpi = 0; wpi < pos_wps_.size(); wpi++)
   {
@@ -392,25 +397,33 @@ void QuadTrajOpt<T>::setUpPolyTraj()
       VLOG(1) << "- mark start or end";
       pos_vertices[next_vert_idx].makeStartOrEnd(pos_wps_[wpi], kPosDerivOptim);
       yaw_vertices[next_vert_idx].makeStartOrEnd(rpg::Matrix11(yaw_wps_[wpi]), kYawDerivOptim);
+      pitch_vertices[next_vert_idx].makeStartOrEnd(rpg::Matrix11(pitch_wps_[wpi]), kYawDerivOptim);
     }
     else
     {
       VLOG(1) << "- set " << next_vert_idx << "th vertice.";
       pos_vertices[next_vert_idx].addConstraint(0, pos_wps_[wpi]);
       yaw_vertices[next_vert_idx].addConstraint(0, rpg::Matrix11(yaw_wps_[wpi]));
+      pitch_vertices[next_vert_idx].addConstraint(0, rpg::Matrix11(pitch_wps_[wpi]));
       for (int i = 1; i <= options_.waypoint_zero_deriv_max_; i++)
       {
         pos_vertices[next_vert_idx].addConstraint(i, 0.0);
         yaw_vertices[next_vert_idx].addConstraint(i, 0.0);
+        pitch_vertices[next_vert_idx].addConstraint(i, 0.0);
       }
     }
-    next_vert_idx += num_segments_[wpi];
+    if (wpi < num_segments_.size())
+    {
+      next_vert_idx += num_segments_[wpi];
+    }
   }
   pos_poly_opt_.setupFromVertices(pos_vertices, times, kPosDerivOptim);
   yaw_poly_opt_.setupFromVertices(yaw_vertices, times, kYawDerivOptim);
+  pitch_poly_opt_.setupFromVertices(pitch_vertices, times, kYawDerivOptim);
 
   pth_.setPolyTraj(&pos_poly_opt_);
   yth_.setPolyTraj(&yaw_poly_opt_);
+  pitch_th_.setPolyTraj(&pitch_poly_opt_);
 }
 
 template <typename T>
@@ -427,6 +440,7 @@ void QuadTrajOpt<T>::planLinear()
   // yaw
   {
     yaw_poly_opt_.solveLinear();
+    pitch_poly_opt_.solveLinear();
   }
 
   VLOG(1) << "Linear planning took (sec) " << timer.stop();
@@ -442,8 +456,8 @@ void QuadTrajOpt<T>::planCeres()
   last_plan_time_logger_ = 0.0;
 
   // get the parameters
-  PolyParams pos_free_constraints, yaw_free_constraints;
-  this->getFreeConstraints(&pos_free_constraints, &yaw_free_constraints);
+  PolyParams pos_free_constraints, yaw_free_constraints, pitch_free_constraints;
+  this->getFreeConstraints(&pos_free_constraints, &yaw_free_constraints, &pitch_free_constraints);
   CHECK_EQ(pos_free_constraints.size(), 3u);
   CHECK_EQ(yaw_free_constraints.size(), 1u);
   CHECK_EQ(yth_.n_free_, static_cast<size_t>(yaw_free_constraints.front().size()));
@@ -459,11 +473,20 @@ void QuadTrajOpt<T>::planCeres()
     {
       ceres_param_type_ = CeresParamType::kYaw;
     }
+    else if (ceres_opt_type_ == TrajCeresOptType::kJointYawPitch)
+    {
+      ceres_param_type_ = CeresParamType::kPositionYawPitch;
+    }
+    else if (ceres_opt_type_ == TrajCeresOptType::kYawPitch)
+    {
+      ceres_param_type_ = CeresParamType::kYawPitch;
+    }
     else if (ceres_opt_type_ == TrajCeresOptType::kJoint)
     {
       ceres_param_type_ = CeresParamType::kPositionYaw;
     }
-    last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints);
+    last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints,
+                                           &pitch_free_constraints);
   }
   else if (ceres_opt_type_ == TrajCeresOptType::kTwoStages)
   {
@@ -476,7 +499,8 @@ void QuadTrajOpt<T>::planCeres()
       const double inf_w = it->second;
       VLOG(1) << "Cache information weight " << inf_w;
       ceres_cost_to_weight_map_.erase(it);
-      last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints);
+      last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints,
+                                           &pitch_free_constraints);
       CHECK(ceres_cost_to_weight_map_.find(TrajCeresCostType::kInfo) ==
             ceres_cost_to_weight_map_.end());
       ceres_cost_to_weight_map_.insert({ TrajCeresCostType::kInfo, inf_w });
@@ -487,7 +511,8 @@ void QuadTrajOpt<T>::planCeres()
     }
     else
     {
-      last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints);
+      last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints,
+                                           &pitch_free_constraints);
     }
 
     if (traj_pos_pub_stageone_.getNumSubscribers() != 0 ||
@@ -506,7 +531,8 @@ void QuadTrajOpt<T>::planCeres()
     {
       ceres_param_type_ = CeresParamType::kPositionYaw;
     }
-    last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints);
+    last_plan_time_ceres_solve_ += ceresSolve(&pos_free_constraints, &yaw_free_constraints,
+                                           &pitch_free_constraints);
   }
   else
   {
@@ -514,12 +540,13 @@ void QuadTrajOpt<T>::planCeres()
   }
 
   // set back to the polynomial
-  this->setFreeConstraints(pos_free_constraints, yaw_free_constraints);
+  this->setFreeConstraints(pos_free_constraints, yaw_free_constraints, pitch_free_constraints);
 }
 
 template <typename T>
 double QuadTrajOpt<T>::ceresSolve(PolyParams* pos_free_constraints,
-                                  PolyParams* yaw_free_constraints)
+                                  PolyParams* yaw_free_constraints,
+                                  PolyParams* pitch_free_constraints)
 {
   if (ceres_param_type_ == CeresParamType::kNone)
   {
@@ -547,8 +574,11 @@ double QuadTrajOpt<T>::ceresSolve(PolyParams* pos_free_constraints,
   {
     packVecVecXd(*yaw_free_constraints, &params);
   }
-  CHECK(params.size() == (3 * pth_.n_free_ + yth_.n_free_) || params.size() == 3 * pth_.n_free_ ||
-        params.size() == yth_.n_free_);
+  if (ceresHasPitch())
+  {
+    packVecVecXd(*pitch_free_constraints, &params);
+  }
+  CHECK_EQ(params.size(), static_cast<size_t>(PlanCeresFunction<T>(this).NumParameters()));
 
   // set up ceres and solve
   ceres::GradientProblem problem(new PlanCeresFunction<T>(this));
@@ -578,7 +608,8 @@ double QuadTrajOpt<T>::ceresSolve(PolyParams* pos_free_constraints,
   }
 
   // unpack
-  unpackCeresParams(params.data(), false, pos_free_constraints, yaw_free_constraints);
+  unpackCeresParams(params.data(), false, pos_free_constraints, yaw_free_constraints,
+                    pitch_free_constraints);
   return ceres_solve_time;
 }
 
@@ -598,7 +629,8 @@ void QuadTrajOpt<T>::initCeresCostCacheLastIter() const
 }
 
 template <typename T>
-double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* yaw_grad) const
+double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* yaw_grad,
+                                            PolyParams* pitch_grad) const
 {
   if (pos_grad == nullptr && yaw_grad == nullptr)
   {
@@ -611,6 +643,10 @@ double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* ya
   if (yaw_grad)
   {
     setZero(yaw_grad);
+  }
+  if (pitch_grad)
+  {
+    setZero(pitch_grad);
   }
   double accumulated_cost = 0.0;
 
@@ -641,26 +677,21 @@ double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* ya
                  << (*pos_grad_i_ptr)[1].transpose() << "\n -" << (*pos_grad_i_ptr)[2].transpose();
       }
     }
-    else if (cost_pair.first == TrajCeresCostType::kYawDynamic)
+    else if (cost_pair.first == TrajCeresCostType::kYawDynamic ||
+             cost_pair.first == TrajCeresCostType::kPitchDynamic)
     {
-      PolyParams yaw_grad_i;
-      std::tie(std::ignore, yaw_grad_i) = getVectorsOfPolyDerivSize();
-      PolyParams* yaw_grad_i_ptr = yaw_grad != nullptr ? &yaw_grad_i : nullptr;
-
-      const double dyn_cost = yth_.getDynamicCost(yaw_grad_i_ptr);
-      ceres_last_raw_costs_[TrajCeresCostType::kYawDynamic] = dyn_cost;
-
-      const double w_dyn_cost = cost_pair.second * dyn_cost;
-      accumulated_cost += w_dyn_cost;
-
-      VLOG(10) << "- Yaw dynamic cost: " << w_dyn_cost << " (" << dyn_cost << " with weight "
-               << cost_pair.second << ")";
-      if (yaw_grad_i_ptr)
+      const bool is_pitch = cost_pair.first == TrajCeresCostType::kPitchDynamic;
+      PolyParams* target_grad = is_pitch ? pitch_grad : yaw_grad;
+      PolyParams local_grad = is_pitch ? pitchParams() :
+          PolyParams(1, Eigen::VectorXd(yth_.n_free_));
+      PolyParams* grad_ptr = target_grad ? &local_grad : nullptr;
+      const double dyn_cost = is_pitch ? pitch_th_.getDynamicCost(grad_ptr) :
+                                        yth_.getDynamicCost(grad_ptr);
+      ceres_last_raw_costs_[cost_pair.first] = dyn_cost;
+      accumulated_cost += cost_pair.second * dyn_cost;
+      if (target_grad)
       {
-        accumulate((*yaw_grad_i_ptr), cost_pair.second, yaw_grad);
-        VLOG(10) << "- Dynamic yaw grad (w/o weight): "
-                 << "\n -" << (*yaw_grad_i_ptr)[0].transpose() << "\n -"
-                 << (*yaw_grad_i_ptr)[1].transpose() << "\n -" << (*yaw_grad_i_ptr)[2].transpose();
+        accumulate(local_grad, cost_pair.second, target_grad);
       }
     }
     else if (cost_pair.first == TrajCeresCostType::kESDF)
@@ -695,7 +726,10 @@ double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* ya
     std::vector<PolyParams>* inte_yaw_grad_ptr = yaw_grad != nullptr ? &inte_yaw_grad : nullptr;
 
     std::vector<double> integral_cost(integ_types.size(), 0.0);
-    calculateIntegralCost(integ_types, &integral_cost, inte_pos_grad_ptr, inte_yaw_grad_ptr);
+    std::vector<PolyParams> inte_pitch_grad(integ_types.size(), pitchParams());
+    std::vector<PolyParams>* inte_pitch_grad_ptr = pitch_grad ? &inte_pitch_grad : nullptr;
+    calculateIntegralCost(integ_types, &integral_cost, inte_pos_grad_ptr, inte_yaw_grad_ptr,
+                          inte_pitch_grad_ptr);
 
     for (size_t i = 0; i < integ_types.size(); i++)
     {
@@ -715,6 +749,10 @@ double QuadTrajOpt<T>::calculateCostAndGrad(PolyParams* pos_grad, PolyParams* ya
                  << (*inte_pos_grad_ptr)[i][1].transpose() << "\n -"
                  << (*inte_pos_grad_ptr)[i][2].transpose();
       }
+      if (inte_pitch_grad_ptr)
+      {
+        accumulate((*inte_pitch_grad_ptr)[i], w, pitch_grad);
+      }
       if (inte_yaw_grad_ptr)
       {
         accumulate((*inte_yaw_grad_ptr)[i], w, yaw_grad);
@@ -731,7 +769,8 @@ template <typename T>
 void QuadTrajOpt<T>::calculateIntegralCost(const std::vector<TrajCeresCostType>& types,
                                            std::vector<double>* costs,
                                            std::vector<PolyParams>* pos_grad,
-                                           std::vector<PolyParams>* yaw_grad) const
+                                           std::vector<PolyParams>* yaw_grad,
+                                           std::vector<PolyParams>* pitch_grad) const
 {
   for (const TrajCeresCostType& c : types)
   {
@@ -756,6 +795,11 @@ void QuadTrajOpt<T>::calculateIntegralCost(const std::vector<TrajCeresCostType>&
     }
     CHECK_EQ(types.size(), yaw_grad->size());
   }
+  if (pitch_grad)
+  {
+    CHECK_EQ(types.size(), pitch_grad->size());
+    for (PolyParams& p : *pitch_grad) setZero(&p);
+  }
   integral_points_.clear();
   failed_sample_points_.clear();
 
@@ -776,6 +820,7 @@ void QuadTrajOpt<T>::calculateIntegralCost(const std::vector<TrajCeresCostType>&
   if (need_yaw)
   {
     yth_.updateCoefs();
+    pitch_th_.updateCoefs();
   }
 
   std::vector<double> seg_times;
@@ -880,9 +925,14 @@ void QuadTrajOpt<T>::calculateIntegralCost(const std::vector<TrajCeresCostType>&
           quadAccYawToRwb(acc, yaw(0, 0), &Rwb, &dRwb_dacc, &dRwb_dyaw);
 
           rpg::Pose Twb(pos, rpg::Rotation(Rwb));
-          rpg::Pose Twc = Twb * Tbc_;
+          Eigen::Matrix<double, 1, 1> pitch;
+          Eigen::RowVectorXd dpitch_ddp;
+          pitch_th_.getPosition(seg_idx, t_vec_yaw, &pitch, &dpitch_ddp);
+          rpg::Matrix91 dRwc_dpitch;
+          const rpg::Pose Twc = cameraPoseWithPitch(Twb, Tbc_, pitch(0), &dRwc_dpitch);
+          const Eigen::Matrix3d Rbc_pitch = Rwb.transpose() * Twc.getRotationMatrix();
           rpg::Matrix99 dRwc_dRwb;
-          squareMatMulJac(Tbc_.getRotationMatrix(), &dRwc_dRwb);
+          squareMatMulJac(Rbc_pitch, &dRwc_dRwb);
           rpg::Matrix39 dtwc_dRwb;
           matVecMulJac(Tbc_.getPosition(), &dtwc_dRwb);
           rpg::Matrix33 dtwc_dtwb = rpg::Matrix33::Identity();
@@ -953,6 +1003,13 @@ void QuadTrajOpt<T>::calculateIntegralCost(const std::vector<TrajCeresCostType>&
               VLOG(10) << "--- grad for dim. " << dimi << ": " << grad_dim_i;
             }
           }
+          if (pitch_grad)
+          {
+            const double dinfo_dpitch =
+                (dinfo_dphi.transpose() * dphi_dRwc * dRwc_dpitch)(0, 0);
+            (*pitch_grad)[cidx][0] +=
+                (vel_norm * dpot_dinfo * dinfo_dpitch * dt * dpitch_ddp).transpose();
+          }
           if (yaw_grad)
           {
             Eigen::VectorXd cur_yaw_grad;
@@ -1017,6 +1074,14 @@ void QuadTrajOpt<T>::sampleTrajectory(const double sample_t, rpg::PoseVec* Twb_v
       times_sec->push_back(states[sidx].time_from_start_ns / mtg::kNumNSecPerSec);
     }
   }
+}
+
+template <typename T>
+rpg::Pose QuadTrajOpt<T>::cameraPose(const rpg::Pose& Twb, const double time_sec) const
+{
+  mtg::Trajectory pitch_traj;
+  pitch_poly_opt_.getTrajectory(&pitch_traj);
+  return cameraPoseWithPitch(Twb, Tbc_, pitch_traj.evaluate(time_sec, 0)(0));
 }
 
 template <typename T>
@@ -1097,8 +1162,14 @@ void QuadTrajOpt<T>::sampleAndVisualizeCurrentTraj(const ros::Publisher& traj_po
   constexpr double viz_sample_dt = 0.1;
 
   rpg::PoseVec Twb_vec;
-  this->sampleTrajectory(viz_sample_dt, &Twb_vec);
-  visualizeTrajectory(Twb_vec, traj_pos_pub, traj_orient_pub, Tbc_, rgb,
+  std::vector<double> viz_times;
+  this->sampleTrajectory(viz_sample_dt, &Twb_vec, &viz_times);
+  rpg::PoseVec camera_vec;
+  for (size_t i = 0; i < Twb_vec.size(); ++i)
+  {
+    camera_vec.push_back(cameraPose(Twb_vec[i], viz_times[i]));
+  }
+  visualizeTrajectory(camera_vec, traj_pos_pub, traj_orient_pub, rpg::Pose(), rgb,
                       PlannerBase<T>::kWorldFrame);
   if (!options_.visualize_visible_points_ || this->general_marker_pub_.getNumSubscribers() == 0)
   {
@@ -1129,7 +1200,7 @@ void QuadTrajOpt<T>::sampleAndVisualizeCurrentTraj(const ros::Publisher& traj_po
 
   for (const size_t& sidx : states_idx)
   {
-    rpg::Pose Twc = Twb_vec[sidx] * Tbc_;
+    rpg::Pose Twc = cameraPose(Twb_vec[sidx], viz_times[sidx]);
 
     act_map::VisIdx vis_idx;
     map.visCheckerCRef().getVisibleIdx(Twc, map.cachedPoints(), map.cachedViewDirs(), &vis_idx);
@@ -1209,7 +1280,7 @@ void QuadTrajOpt<T>::saveResults()
   rpg::PoseVec Twc_vec(Twb_vec.size());
   for (size_t idx = 0; idx < Twb_vec.size(); idx++)
   {
-    Twc_vec[idx] = Twb_vec[idx] * Tbc_;
+    Twc_vec[idx] = cameraPose(Twb_vec[idx], sampled_times[idx]);
   }
   VLOG(1) << "- sampled " << Twc_vec.size() << " body and camera poses.";
 
@@ -1244,6 +1315,11 @@ void QuadTrajOpt<T>::saveResults()
   }
   saveStampedPoses(sampled_times, Twc_vec_ue,
                    save_traj_abs_dir_ + "/" + PlannerBase<T>::kSaveTwcUENm);
+  mtg::Trajectory pitch_traj;
+  pitch_poly_opt_.getTrajectory(&pitch_traj);
+  std::vector<double> sampled_pitch;
+  for (double t : sampled_times) sampled_pitch.push_back(pitch_traj.evaluate(t, 0)(0));
+  saveStampedScalars(sampled_times, sampled_pitch, save_traj_abs_dir_ + "/stamped_camera_pitch_rad.txt");
   VLOG(1) << "- info ...";
   saveStampedEigenMatrices(sampled_times, info_mat, save_traj_abs_dir_ + "/stamped_info.txt");
   saveStampedScalars(sampled_times, n_ftrs, save_traj_abs_dir_ + "/stamped_n_ftrs.txt");
@@ -1274,6 +1350,8 @@ void QuadTrajOpt<T>::saveResults()
   last_raw_fn.close();
 
   YAML::Node ceres_stats;
+  ceres_stats["optimized_camera_pitch"] = ceresHasPitch();
+  ceres_stats["pitch_unit"] = "radians";
   ceres_stats["num_grad_eval"] = last_opt_summary_.num_gradient_evaluations;
   ceres_stats["num_cost_eval"] = last_opt_summary_.num_cost_evaluations;
   ceres_stats["time_cost_eval"] = last_opt_summary_.cost_evaluation_time_in_seconds;
@@ -1348,7 +1426,7 @@ bool QuadTrajOpt<T>::playPlannedTrajCallback(std_srvs::Empty::Request& /*req*/,
   {
     // coordinate frame
     ros::Duration(options_.save_sample_dt_).sleep();
-    rpg::Pose Twc = Twb_vec[i] * Tbc_;
+    rpg::Pose Twc = cameraPose(Twb_vec[i], sampled_times[i]);
     visualization_msgs::MarkerArray ma_cam;
     act_map_ros::rotTransToAxisMarkerArray({ Twc }, "cam", viz_scale, &ma_cam);
     play_traj_orient_pub_.publish(ma_cam);
@@ -1401,21 +1479,25 @@ bool PlanCeresFunction<T>::Evaluate(const double* params, double* cost, double* 
 {
   VLOG(10) << "Enter Evaluate.";
   PolyParams pos_constraints, yaw_constraints;
+  PolyParams pitch_constraints = traj_opt_->pitchParams();
   std::tie(pos_constraints, yaw_constraints) = traj_opt_->getVectorsOfPolyDerivSize();
 
   VLOG(10) << "Unpack params";
-  traj_opt_->unpackCeresParams(params, true, &pos_constraints, &yaw_constraints);
+  traj_opt_->unpackCeresParams(params, true, &pos_constraints, &yaw_constraints, &pitch_constraints);
 
   VLOG(10) << "Set constraints";
-  traj_opt_->setFreeConstraints(pos_constraints, yaw_constraints);
+  traj_opt_->setFreeConstraints(pos_constraints, yaw_constraints, pitch_constraints);
 
   PolyParams pos_grad, yaw_grad;
   std::tie(pos_grad, yaw_grad) = traj_opt_->getVectorsOfPolyDerivSize();
-  PolyParams* pos_grad_ptr = traj_opt_->ceresHasPosition() ? &pos_grad : nullptr;
-  PolyParams* yaw_grad_ptr = traj_opt_->ceresHasYaw() ? &yaw_grad : nullptr;
+  PolyParams* pos_grad_ptr = gradient && traj_opt_->ceresHasPosition() ? &pos_grad : nullptr;
+  PolyParams* yaw_grad_ptr = gradient && traj_opt_->ceresHasYaw() ? &yaw_grad : nullptr;
+  PolyParams pitch_grad = traj_opt_->pitchParams();
+  PolyParams* pitch_grad_ptr = gradient && traj_opt_->ceresHasPitch() ? &pitch_grad : nullptr;
 
   VLOG(10) << "Calculate cost and gradient.";
-  (*cost) = traj_opt_->calculateCostAndGrad(pos_grad_ptr, yaw_grad_ptr);
+  (*cost) = traj_opt_->calculateCostAndGrad(pos_grad_ptr, yaw_grad_ptr, pitch_grad_ptr);
+  if (!gradient) return std::isfinite(*cost);
 
   size_t offset = 0;
   if (traj_opt_->ceresHasPosition())
@@ -1427,6 +1509,11 @@ bool PlanCeresFunction<T>::Evaluate(const double* params, double* cost, double* 
   {
     packVecVecXd(yaw_grad, offset, gradient);
     offset += traj_opt_->yth_.n_free_;
+  }
+
+  if (traj_opt_->ceresHasPitch())
+  {
+    packVecVecXd(pitch_grad, offset, gradient);
   }
 
   VLOG(10) << "Before exit";
@@ -1444,6 +1531,10 @@ int PlanCeresFunction<T>::NumParameters() const
   if (traj_opt_->ceresHasYaw())
   {
     num_params += traj_opt_->yaw_poly_opt_.getNumberFreeConstraints();
+  }
+  if (traj_opt_->ceresHasPitch())
+  {
+    num_params += traj_opt_->pitch_poly_opt_.getNumberFreeConstraints();
   }
   return num_params;
 }
@@ -1470,9 +1561,10 @@ ceres::CallbackReturnType LogTrajOpt<T>::operator()(const ceres::IterationSummar
   timer_logger.start();
   VLOG(10) << "exe. iteration callback " << iter_cnt_;
   PolyParams pos_constraints, yaw_constraints;
+  PolyParams pitch_constraints = traj_opt_->pitchParams();
   std::tie(pos_constraints, yaw_constraints) = traj_opt_->getVectorsOfPolyDerivSize();
-  traj_opt_->unpackCeresParams(ceres_params_.data(), true, &pos_constraints, &yaw_constraints);
-  traj_opt_->setFreeConstraints(pos_constraints, yaw_constraints);
+  traj_opt_->unpackCeresParams(ceres_params_.data(), true, &pos_constraints, &yaw_constraints, &pitch_constraints);
+  traj_opt_->setFreeConstraints(pos_constraints, yaw_constraints, pitch_constraints);
   traj_opt_->initCeresCostCacheLastIter();
   traj_opt_->calculateCostAndGrad(nullptr, nullptr);
 
