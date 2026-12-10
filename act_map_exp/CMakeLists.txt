@@ -76,5 +76,8 @@ target_link_libraries(test_potential_cost ${PROJECT_NAME})
 catkin_add_gtest(test_poly_traj_helper tests/test_poly_traj_helper.cpp)
 target_link_libraries(test_poly_traj_helper ${PROJECT_NAME})
 
+catkin_add_gtest(test_quad_traj_opt_pitch tests/test_quad_traj_opt_pitch.cpp)
+target_link_libraries(test_quad_traj_opt_pitch ${PROJECT_NAME})
+
 cs_install()
 cs_export()

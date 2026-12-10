@@ -88,6 +88,8 @@ def main():
     parser.add_argument("--trajectories", nargs="+", help="subset of the trajectory catalogue")
     parser.add_argument("--variations", nargs="+", help="FIF baseline IDs; PIVOT is added separately")
     parser.add_argument("--queries", type=int, help="maximum evenly spaced query poses per method")
+    parser.add_argument("--camera-pitch", action="store_true",
+                        help="independently plan FIF xyz/yaw/camera-pitch with PitchDynamic")
     args = parser.parse_args()
 
     repo, reference, run = (p.resolve() for p in (args.repo, args.reference, args.run))
@@ -113,6 +115,8 @@ def main():
         parser.error("Trajectory and variation lists must have unique entries")
     if queries <= 0:
         parser.error("--queries must be positive")
+    if smoke and args.camera_pitch:
+        parser.error("Use protocol full with --camera-pitch; smoke copies the xyz-only baseline")
     if smoke and variations != ["none"]:
         parser.error("Use protocol full for independently planned FIF variations")
     run.mkdir(parents=True, exist_ok=False)
@@ -152,6 +156,23 @@ def main():
     write_yaml(run / "trajopt_pipeline.yaml", cfg)
     plan_selection(run / "plan_xyz.yaml", catalogue, names, ["none"], "_xyz_only")
     plan_selection(run / "plan_variants.yaml", catalogue, names, variations, "_base")
+
+    if args.camera_pitch:
+        local_catalogue = run / "planner_inputs"
+        local_catalogue.mkdir()
+        for name in names:
+            base = read_yaml(catalogue / (name + "_base.yaml"))
+            base["ceres_opt_type"] = "JointYawPitch"
+            yaw_weight = next((entry["YawDynamic"] for entry in base["ceres_cost"]
+                               if "YawDynamic" in entry), 2.0)
+            base["ceres_cost"].append({"PitchDynamic": yaw_weight})
+            for waypoint in base["waypoints"]:
+                if len(waypoint) == 4:
+                    waypoint.append(0.0)
+            write_yaml(local_catalogue / (name + "_yaw_pitch.yaml"), base)
+        plan_selection(run / "plan_variants.yaml", local_catalogue, names, variations, "_yaw_pitch")
+        cfg["planner_orientation"] = "body_yaw_camera_pitch"
+        write_yaml(run / "trajopt_pipeline.yaml", cfg)
 
     params = read_yaml(repo / "fov_opt/optuna/optuna_best_params.yaml")
     params["fixed_params"].update(max_iteration=30, trajectory_jacobian_step=0.2,

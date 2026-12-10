@@ -1,5 +1,7 @@
 # PIVOT/FIF warehouse reproduction
 
+Pitch extension: see [POLYNOMIAL_PITCH.md](POLYNOMIAL_PITCH.md) for the `poly-yaw-pitch` branch, model, inputs/outputs and run commands.
+
 For the complete step-by-step guide, inputs/outputs, individual stages, method and trajectory selection, host fallback, troubleshooting, and rebuild commands, open [RUNBOOK.md](RUNBOOK.md). This README is the short startup reference.
 
 The [historical command review](HISTORICAL_COMMAND_REVIEW.md) records differences between the supplied old command history and this reconstruction. Exact equivalence to historical final results remains unresolved for optimizer parameters, route selection, and initialization.

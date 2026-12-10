@@ -1,5 +1,7 @@
 # PIVOT and FIF warehouse localization: complete runbook
 
+Pitch extension: see [POLYNOMIAL_PITCH.md](POLYNOMIAL_PITCH.md) for the `poly-yaw-pitch` branch, model, inputs/outputs and run commands.
+
 This document describes the rebuilt workspace in this Ubuntu 18.04.6 VM. Commands use the existing files under `/home/vboxuser`; start from a fresh Bash terminal as `vboxuser`. The verified experiment is the polynomial trajectory workflow for PIVOT §V-C. The fork also contains RRT entrypoints, which are separate experiments.
 
 ## Quick reference: the commands you actually run

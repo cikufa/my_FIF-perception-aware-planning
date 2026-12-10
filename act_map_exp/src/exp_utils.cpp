@@ -28,6 +28,26 @@ void jacVector3Normalization(const Eigen::Vector3d& v, Eigen::Matrix3d* jac)
   }
 }
 
+rpg::Pose cameraPoseWithPitch(const rpg::Pose& Twb, const rpg::Pose& Tbc,
+                             const double pitch_rad, rpg::Matrix91* dRwc_dpitch)
+{
+  const rpg::Pose base = Twb * Tbc;
+  const Eigen::Matrix3d R = base.getRotationMatrix();
+  const Eigen::Matrix3d Rx = Eigen::AngleAxisd(pitch_rad, Eigen::Vector3d::UnitX()).toRotationMatrix();
+  if (dRwc_dpitch)
+  {
+    Eigen::Matrix3d generator;
+    generator << 0, 0, 0, 0, 0, -1, 0, 1, 0;
+    const Eigen::Matrix3d dR = R * Rx * generator;
+    for (int row = 0; row < 3; ++row)
+      for (int col = 0; col < 3; ++col)
+        (*dRwc_dpitch)(row * 3 + col) = dR(row, col);
+  }
+  if (pitch_rad == 0.0) return base;
+  const Eigen::Matrix3d Rpitched = R * Rx;
+  return rpg::Pose(rpg::Rotation(Rpitched), base.getPosition());
+}
+
 void quadAccYawToRwb(const Eigen::Vector3d& acc_w, const double yaw_rad,
                      rpg::Rotation::RotationMatrix* rot_mat,
                      rpg::Matrix93* drotmat_dacc, rpg::Matrix91* drotmat_dyaw)

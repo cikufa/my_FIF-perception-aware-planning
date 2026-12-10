@@ -65,6 +65,7 @@ enum class TrajCeresCostType
 {
   kPosDynamic,
   kYawDynamic,
+  kPitchDynamic,
   kESDF,
   kInfo
 };
@@ -82,6 +83,8 @@ enum class TrajCeresOptType
   kPosition,
   kYaw,
   kJoint,
+  kJointYawPitch,
+  kYawPitch,
   kTwoStages
 };
 extern const std::unordered_map<std::string, TrajCeresOptType> kStrToTrajCeresOptType;
@@ -128,7 +131,9 @@ private:
     kNone,
     kPosition,
     kYaw,
-    kPositionYaw
+    kPositionYaw,
+    kPositionYawPitch,
+    kYawPitch
   };
   void readROSParams();
   void loadFromYaml(const std::string& param_fn);
@@ -141,7 +146,8 @@ private:
 
   void planCeres();
 
-  double ceresSolve(PolyParams* pos_free_constraints, PolyParams* yaw_free_constraints);
+  double ceresSolve(PolyParams* pos_free_constraints, PolyParams* yaw_free_constraints,
+                    PolyParams* pitch_free_constraints);
 
   void sampleAndVisualizeCurrentTraj(const ros::Publisher& traj_pos_pub,
                                      const ros::Publisher& traj_orient_pub,
@@ -161,20 +167,38 @@ private:
   inline bool ceresHasPosition() const
   {
     return ceres_param_type_ == CeresParamType::kPosition ||
-           ceres_param_type_ == CeresParamType::kPositionYaw;
+           ceres_param_type_ == CeresParamType::kPositionYaw ||
+           ceres_param_type_ == CeresParamType::kPositionYawPitch;
   }
 
   inline bool ceresHasYaw() const
   {
     return ceres_param_type_ == CeresParamType::kYaw ||
-           ceres_param_type_ == CeresParamType::kPositionYaw;
+           ceres_param_type_ == CeresParamType::kYawPitch ||
+           ceres_param_type_ == CeresParamType::kPositionYaw ||
+           ceres_param_type_ == CeresParamType::kPositionYawPitch;
   }
 
-  double calculateCostAndGrad(PolyParams* pos_grad, PolyParams* yaw_grad) const;
+  inline bool ceresHasPitch() const
+  {
+    return ceres_param_type_ == CeresParamType::kPositionYawPitch ||
+           ceres_param_type_ == CeresParamType::kYawPitch;
+  }
+
+  inline PolyParams pitchParams() const
+  {
+    return PolyParams(1, Eigen::VectorXd(pitch_poly_opt_.getNumberFreeConstraints()));
+  }
+
+  rpg::Pose cameraPose(const rpg::Pose& Twb, const double time_sec) const;
+
+  double calculateCostAndGrad(PolyParams* pos_grad, PolyParams* yaw_grad,
+                             PolyParams* pitch_grad = nullptr) const;
 
   void calculateIntegralCost(const std::vector<TrajCeresCostType>& types,
                              std::vector<double>* costs, std::vector<PolyParams>* pos_grad,
-                             std::vector<PolyParams>* yaw_grad) const;
+                             std::vector<PolyParams>* yaw_grad,
+                             std::vector<PolyParams>* pitch_grad = nullptr) const;
 
   void sampleTrajectory(const double sample_dt, mav_msgs::EigenTrajectoryPointVector* states,
                         std::vector<double>* yaws_rad) const;
@@ -183,7 +207,8 @@ private:
                         std::vector<double>* times_sec = nullptr) const;
 
   inline void unpackCeresParams(const double* params, const bool clear_unused,
-                                PolyParams* pos_constraints, PolyParams* yaw_constraints) const
+                                PolyParams* pos_constraints, PolyParams* yaw_constraints,
+                                PolyParams* pitch_constraints = nullptr) const
   {
     size_t offset = 0;
     if (this->ceresHasPosition())
@@ -205,10 +230,20 @@ private:
     {
       yaw_constraints->clear();
     }
+    if (this->ceresHasPitch())
+    {
+      CHECK_NOTNULL(pitch_constraints);
+      unpackVecToVecVecXd(params, offset, pitch_constraints);
+    }
+    else if (clear_unused && pitch_constraints)
+    {
+      pitch_constraints->clear();
+    }
   }
 
   inline void setFreeConstraints(const PolyParams& pos_constraints,
-                                 const PolyParams& yaw_constraints)
+                                 const PolyParams& yaw_constraints,
+                                 const PolyParams& pitch_constraints = PolyParams())
   {
     if (!pos_constraints.empty())
     {
@@ -218,9 +253,14 @@ private:
     {
       yaw_poly_opt_.setFreeConstraints(yaw_constraints);
     }
+    if (!pitch_constraints.empty())
+    {
+      pitch_poly_opt_.setFreeConstraints(pitch_constraints);
+    }
   }
 
-  inline void getFreeConstraints(PolyParams* pos_constraints, PolyParams* yaw_constraints)
+  inline void getFreeConstraints(PolyParams* pos_constraints, PolyParams* yaw_constraints,
+                                 PolyParams* pitch_constraints = nullptr)
   {
     if (pos_constraints)
     {
@@ -229,6 +269,10 @@ private:
     if (yaw_constraints)
     {
       yaw_poly_opt_.getFreeConstraints(yaw_constraints);
+    }
+    if (pitch_constraints)
+    {
+      pitch_poly_opt_.getFreeConstraints(pitch_constraints);
     }
   }
 
@@ -245,6 +289,7 @@ private:
 
   mtg::PolynomialOptimization<kPosPolyOrder> pos_poly_opt_;
   mtg::PolynomialOptimization<kYawPolyOrder> yaw_poly_opt_;
+  mtg::PolynomialOptimization<kYawPolyOrder> pitch_poly_opt_;
 
   // planner state
   TrajOptType traj_opt_type_ = TrajOptType::kUnknown;
@@ -252,6 +297,7 @@ private:
   CeresParamType ceres_param_type_ = CeresParamType::kNone;
   act_map::Vec3dVec pos_wps_;
   std::vector<double> yaw_wps_;
+  std::vector<double> pitch_wps_;
   std::vector<int> num_segments_;
   double total_time_sec_ = 10.0;
   CeresCostValMap ceres_cost_to_weight_map_;
@@ -281,7 +327,9 @@ private:
 
   mutable PolyTrajHelper<kPosPolyOrder, 3> pth_;
   mutable PolyTrajHelper<kYawPolyOrder, 1> yth_;
+  mutable PolyTrajHelper<kYawPolyOrder, 1> pitch_th_;
 
+  friend struct QuadTrajOptPitchTestAccess;
   friend class PlanCeresFunction<T>;
   friend class LogTrajOpt<T>;
 

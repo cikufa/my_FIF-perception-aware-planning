@@ -91,6 +91,10 @@ inline void jacVecCrossProd(const Eigen::Vector3d& a, const Eigen::Vector3d& b,
 
 void jacVector3Normalization(const Eigen::Vector3d& v, Eigen::Matrix3d* jac);
 
+// Camera-centred pitch in radians, positive optical elevation; no lever-arm shift.
+rpg::Pose cameraPoseWithPitch(const rpg::Pose& Twb, const rpg::Pose& Tbc,
+                             double pitch_rad, rpg::Matrix91* dRwc_dpitch = nullptr);
+
 // recovering rotation from acceleration and yaw:
 // http://www-personal.acfr.usyd.edu.au/spns/cdm/papers/Mellinger.pdf
 void quadAccYawToRwb(const Eigen::Vector3d& acc_w, const double yaw_rad,
