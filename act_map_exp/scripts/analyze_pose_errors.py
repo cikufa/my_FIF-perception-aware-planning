@@ -114,7 +114,7 @@ def _filter_cfg_for_optimized(cfg):
                     vals.pop(opt_key, None)
 
 rc('font', **{'serif': ['Cardo'], 'size': 20})
-rc('text', usetex=True)
+rc('text', usetex=bool(shutil.which('latex') and shutil.which('dvipng')))
 
 def _replaceNan(values, rep):
     return [rep if math.isnan(v) else v for v in values]
@@ -1221,16 +1221,30 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
     twc_fns = [v[3] for v in valid_entries]
     print("Going to analyze variations {}".format(subdir_nms))
 
-    # load pose errors
+    # Load the per-image errors and align them with the render selection.
     times = []
     trans_e_m = []
     rot_e_deg = []
+    raw_rot_e_deg = []
     for idx, v in enumerate(subdirs):
         print("- Process {}...".format(v))
         pose_e_f_i = pose_e_fns[idx]
         _, trans_e_i, rot_e_i = _loadPoseError(
             pose_e_f_i, ana_cfg['max_trans_e_m'], ana_cfg['max_rot_e_deg'])
+        _, _, raw_rot_e_i = _loadPoseError(pose_e_f_i)
         times_i, _ = _loadPoses(twc_fns[idx])
+        n_queries = len(trans_e_i)
+        subset = os.path.join(v, 'rendering', 'render_poses_subset.txt')
+        if n_queries and n_queries < len(times_i) and os.path.isfile(subset):
+            with open(subset) as stream:
+                n_rendered = sum(1 for line in stream
+                                 if line.strip() and not line.lstrip().startswith('#'))
+            if n_rendered == n_queries:
+                # The renderer selects these evenly spaced indices, including endpoints.
+                last = len(times_i) - 1
+                indices = [0] if n_queries == 1 else [
+                    (i * last) // (n_queries - 1) for i in range(n_queries)]
+                times_i = [times_i[i] for i in indices]
 
         assert len(times_i) == len(trans_e_i), "{}: {} vs {}".format(
             v, len(times_i), len(trans_e_i))
@@ -1238,6 +1252,7 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
             v, len(times_i), len(rot_e_i))
         trans_e_m.append(trans_e_i)
         rot_e_deg.append(rot_e_i)
+        raw_rot_e_deg.append(raw_rot_e_i)
         times.append(times_i)
 
     fig = plt.figure(figsize=(16, 5))
@@ -1272,11 +1287,11 @@ def analyzeSingleCfg(cfg_dir, hide_x=False, base_cfg=None,
 
     reg_rows = []
     for idx, nm in enumerate(subdir_nms):
-        total = len(rot_e_deg[idx])
+        total = len(raw_rot_e_deg[idx])
         if total == 0:
             reg_rows.append((nm, float('nan'), float('nan'), 0, 0))
             continue
-        n_failed = sum([1 for v in rot_e_deg[idx] if math.isnan(v)])
+        n_failed = sum([1 for v in raw_rot_e_deg[idx] if math.isnan(v)])
         nonreg_ratio = 1.0 * n_failed / total
         reg_ratio = 1.0 - nonreg_ratio
         reg_rows.append((nm, nonreg_ratio, reg_ratio, n_failed, total))
@@ -1562,7 +1577,9 @@ def _analyzeMultipleCfgs(top_dir, base_ana_cfg, args, wandb_mod=None,
             ordered_types = sorted(set(acc_trans_e.keys()) | set(acc_rot_e.keys()))
     if EXCLUDE_OPTIMIZED and ordered_types:
         ordered_types = [v for v in ordered_types if v != OPTIMIZED_TYPE]
-    plot_ordered_types = [t for t in ordered_types if t != 'along_path']
+    plot_ordered_types = [
+        t for t in ordered_types
+        if t != 'along_path' and (acc_trans_e.get(t) or acc_rot_e.get(t))]
     mode_dirs = _ensure_mode_dirs(artifact_dir)
     plot_max_trans_e = 1.2 * base_ana_cfg['hist_max_trans_e']
     plot_max_rot_e = 1.2 * base_ana_cfg['hist_max_rot_e']

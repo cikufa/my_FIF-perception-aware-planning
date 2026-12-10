@@ -8,9 +8,6 @@ import shlex
 import sqlite3
 from tqdm import tqdm
 import shutil
-import torch
-
-from .torch_matchers import mutual_nn_matcher
 from .colmap_read_model import CAMERA_MODELS, CAMERA_MODEL_IDS
 from .colmap_read_model import read_cameras_binary, read_images_binary, read_points3d_binary
 
@@ -130,7 +127,9 @@ def extractFeaturesFromImages(database, img_dir, input_imgs_rel_path, method,
             f.writelines([v+'\n' for v in input_imgs_rel_path])
         extract_cmd = ('colmap feature_extractor --database_path {} --image_path {} '
                        '--image_list_path {} ').format(database, img_dir, extr_img_list)
-        subprocess.call(shlex.split(extract_cmd))
+        if os.environ.get("FIF_COLMAP_CPU") == "1":
+            extract_cmd += " --SiftExtraction.use_gpu 0"
+        subprocess.check_call(shlex.split(extract_cmd))
     elif method in supported_custom_ftrs:
         new_img_id_s = max(getImageIds(database)) + 1
         new_cam_id_s = max(getCameraIds(database)) + 1
@@ -189,7 +188,9 @@ def matchFeaturesInList(database, img_dir, match_list, method, sift_match_option
     for k, v in sift_match_options.params.items():
         matcher_import_cmd += " --{} {}".format(sift_match_options.pref+k, v)
 
-    subprocess.call(shlex.split(matcher_import_cmd))
+    if os.environ.get("FIF_COLMAP_CPU") == "1":
+        matcher_import_cmd += " --SiftMatching.use_gpu 0"
+    subprocess.check_call(shlex.split(matcher_import_cmd))
 
 
 def importCustomFeatures(image_names, image_ids, img_dir, database, method):
@@ -239,6 +240,9 @@ def addImagesAndCameras(database, names, image_ids, camera_ids):
 
 
 def matchCustomFeatures(img_nm_to_id, img_dir, match_list, database, method):
+    import torch
+    from .torch_matchers import mutual_nn_matcher
+
     connection = sqlite3.connect(database)
     cursor = connection.cursor()
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
@@ -351,7 +355,7 @@ def writeEmptyImageList(in_fn, out_fn):
 def convertModel(md, output_type):
     convert_cmd = ("colmap model_converter --input_path {} "
                    "--output_path {} --output_type {}").format(md, md, output_type)
-    subprocess.call(shlex.split(convert_cmd))
+    subprocess.check_call(shlex.split(convert_cmd))
 
 
 def cleanModel(md, clean_type):

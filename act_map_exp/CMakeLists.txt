@@ -4,8 +4,9 @@ project(act_map_exp)
 find_package(catkin_simple REQUIRED)
 catkin_simple(ALL_DEPS_REQUIRED)
 find_package(OpenCV REQUIRED)
+find_package(Ceres 1.14 REQUIRED)
 
-include_directories(${OMPL_INCLUDE_DIRS})
+include_directories(${OMPL_INCLUDE_DIRS} ${CERES_INCLUDE_DIRS})
 
 add_definitions(-std=c++11 -Wall -Wextra -Wno-unused-parameter)
 
@@ -52,8 +53,10 @@ cs_add_executable(rrt_info_viz_node src/rrt_info_viz_node.cpp)
 target_link_libraries(rrt_info_viz_node ${PROJECT_NAME})
 
 # static trajectory comparison visualizer
-cs_add_executable(static_traj_compare_viz_node src/static_traj_compare_viz_node.cpp)
-target_link_libraries(static_traj_compare_viz_node ${PROJECT_NAME})
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/static_traj_compare_viz_node.cpp")
+  cs_add_executable(static_traj_compare_viz_node src/static_traj_compare_viz_node.cpp)
+  target_link_libraries(static_traj_compare_viz_node ${PROJECT_NAME})
+endif()
 
 # mesh generator caller
 cs_add_executable(call_generate_mesh_node src/call_generate_mesh_node.cpp)

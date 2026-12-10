@@ -5,7 +5,6 @@ import argparse
 from colorama import Fore, init
 from datetime import datetime
 import subprocess
-import shlex
 import sqlite3
 from shutil import copy2
 
@@ -200,13 +199,17 @@ if __name__ == '__main__':
     eu.createDir(base_sparse_outdir)
     eu.dumpArgsAsJson(base_sparse_outdir, args)
     print(Fore.GREEN + "Step 3: Localize new images.")
-    registration_cmd = ("colmap image_registrator --database_path {} "
-                        "--Mapper.abs_pose_min_num_inliers {} "
-                        "--Mapper.ba_refine_focal_length {} "
-                        "--Mapper.ba_refine_extra_params {} "
-                        "--input_path {} --output_path {} --log_level 1").format(
-                            new_base_db, args.min_num_inliers,
-                            ba_refine_focal_length, ba_refine_extra_params,
-                            base_model_dir, base_sparse_outdir)
-    subprocess.call(shlex.split(registration_cmd))
+    help_text = subprocess.check_output(["colmap", "image_registrator", "-h"], universal_newlines=True)
+    if "--import_path" in help_text:
+        input_flag, output_flag = "--import_path", "--export_path"
+    else:
+        input_flag, output_flag = "--input_path", "--output_path"
+    subprocess.check_call([
+        "colmap", "image_registrator",
+        "--database_path", new_base_db,
+        "--Mapper.abs_pose_min_num_inliers", str(args.min_num_inliers),
+        "--Mapper.ba_refine_focal_length", str(ba_refine_focal_length),
+        "--Mapper.ba_refine_extra_params", str(ba_refine_extra_params),
+        input_flag, base_model_dir, output_flag, base_sparse_outdir,
+    ])
     cu.convertModel(base_sparse_outdir, 'TXT')

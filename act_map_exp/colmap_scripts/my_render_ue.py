@@ -5,7 +5,8 @@ import time
 import numpy as np
 from datetime import datetime
 from tqdm import tqdm
-import unrealcv 
+from io import BytesIO
+from PIL import Image
 
 #from unrealengine 
 
@@ -122,7 +123,22 @@ def ue_to_colmap_pose(xyz, pyr):
     qtvec_i = TwcToColmapQT(Twc)
     return qtvec_i
 
+def standardTwcToUEPose(Twc):
+    pose = getT_wue_w() @ Twc @ getT_c_cue()
+    R = pose[:3, :3]
+    pitch = np.arcsin(np.clip(R[2, 0], -1, 1))
+    if abs(np.cos(pitch)) > 1e-8:
+        yaw = np.arctan2(R[1, 0], R[0, 0])
+        roll = -np.arctan2(R[2, 1], R[2, 2])
+    else:
+        yaw = np.arctan2(-R[0, 1], R[1, 1])
+        roll = 0.0
+    return np.r_[pose[:3, 3], np.rad2deg([pitch, yaw, roll])]
+
+
 def main():
+    import unrealcv
+
     parser = argparse.ArgumentParser(description="Render images from UE poses for COLMAP")
     parser.add_argument('ue_pose_txt', help="Input pose file (timestamp x y z pitch yaw roll)")
     parser.add_argument('--width', type=int, default=640, help="Image width")
@@ -142,10 +158,10 @@ def main():
     focal = calculate_focal_length(args.width, args.fov)
     cx, cy = args.width/2, args.height/2
 
-    # Connect to UnrealCV
-    # client = unrealcv.Client(('localhost', 9000), timeout=15) 
-    client = unrealcv.Client(('localhost', 9000))    
-   
+    # Requests return image bytes, including when the renderer runs on another machine.
+    host = os.environ.get("UNREALCV_HOST", "localhost")
+    port = int(os.environ.get("UNREALCV_PORT", "9000"))
+    client = unrealcv.Client((host, port))
     client.connect()
     if not client.isconnected():
         raise ConnectionError("Failed to connect to UnrealCV")
@@ -169,14 +185,32 @@ def main():
             )
 
             # Rest of your pose capture logic...
-            client.request(f'vset /camera/0/location {xyz[0]*100} {xyz[1]*100} {xyz[2]*100}')
-            
             pyr = [round(v, 2) for v in pyr]
-            client.request(f'vset /camera/0/rotation {pyr[0]} {pyr[1]} {pyr[2]}')
+            location = " ".join(f"{value * 100:.6f}" for value in xyz)
+            rotation = " ".join(f"{value:.2f}" for value in pyr)
+            for command in (f"vset /camera/0/location {location}",
+                            f"vset /camera/0/rotation {rotation}"):
+                response = client.request(command)
+                if response not in ("ok", b"ok"):
+                    raise RuntimeError(f"UnrealCV rejected {command}: {response!r}")
             print(xyz, "  , rot:  ",pyr)
             time.sleep(args.sleep)
 
-            img_data = client.request('vget /camera/0/lit png')
+            for attempt in range(2):
+                img_data = client.request('vget /camera/0/lit png')
+                with Image.open(BytesIO(img_data)) as frame:
+                    if frame.size != (args.width, args.height):
+                        raise RuntimeError(
+                            f"UnrealCV returned {frame.size}; configured "
+                            f"{args.width}x{args.height} intrinsics")
+                    uniform = all(lo == hi for lo, hi in frame.convert("RGB").getextrema())
+                if not uniform:
+                    break
+                if attempt == 0:
+                    print(f"Uniform RGB at {img_name}; retrying the same pose once.")
+                    time.sleep(max(1.0, args.sleep))
+                else:
+                    print(f"Uniform RGB persisted at {img_name}; keeping the requested query.")
             with open(os.path.join(img_dir, img_name), 'wb') as f:
                 f.write(img_data)
    
