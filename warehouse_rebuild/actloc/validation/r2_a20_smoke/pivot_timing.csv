@@ -1,0 +1,2 @@
+optimization_core_ms,esdf_prefilter_ms,total_measured_ms,depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend
+17.721260,0.000000,42.643107,24.921847,24.921847,depthmap

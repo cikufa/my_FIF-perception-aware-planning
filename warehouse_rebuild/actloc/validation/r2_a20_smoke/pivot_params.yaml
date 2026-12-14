@@ -1,0 +1,10 @@
+fixed_params:
+  base_step_scale: 2.6592784791660717
+  fov_schedule: '20'
+  ks: 40.93328581559948
+  ks_transition_deg: 15.9
+  max_iteration: 30
+  max_step_deg: 3.7571113087300274
+  min_step_deg: 1.883325430679841
+  step_norm_mode: points
+  trajectory_jacobian_step: 0.2

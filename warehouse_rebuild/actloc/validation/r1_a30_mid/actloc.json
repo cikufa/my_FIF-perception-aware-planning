@@ -1,0 +1,32 @@
+{
+  "reference_points": 1462,
+  "input_points": 1445,
+  "retained_points": 1315,
+  "mapping_poses": 444,
+  "dataset": "r1_a30",
+  "revision": "8614dc4a9c470736871d24cf92dde8f8e7f45cf9",
+  "checkpoint_sha256": "326783de90ff8502001d99013bdd9b766e66859e73c0ddf0201d68061ccac6f4",
+  "torch": "2.6.0+cpu",
+  "device": "cpu",
+  "dtype": "torch.float32",
+  "threads": 4,
+  "landmarks": "planner",
+  "empty": "hold",
+  "penalty": 0.02,
+  "scene_and_model_load_s": 0.45467388100223616,
+  "samples": 100,
+  "fallback_indices": [
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    55,
+    56,
+    57,
+    58
+  ],
+  "preprocess_inference_s": 3.800910161982756,
+  "pointing_s": 3.8083274500095285
+}

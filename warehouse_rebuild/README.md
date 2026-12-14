@@ -1,5 +1,7 @@
 # PIVOT/FIF warehouse reproduction
 
+The [ActLoc baseline](actloc/README.md) runs the released checkpoint on PIVOT's fixed camera path and compares both methods with the same renderer and COLMAP reference. See the [paired pilot and limitations](actloc/VALIDATION.md).
+
 Pitch extension: see [POLYNOMIAL_PITCH.md](POLYNOMIAL_PITCH.md) for the `poly-yaw-pitch` branch, model, inputs/outputs and run commands.
 
 For the complete step-by-step guide, inputs/outputs, individual stages, method and trajectory selection, host fallback, troubleshooting, and rebuild commands, open [RUNBOOK.md](RUNBOOK.md). This README is the short startup reference.

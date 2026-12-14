@@ -4,9 +4,7 @@ import os
 import time
 import numpy as np
 from datetime import datetime
-from tqdm import tqdm
 from io import BytesIO
-from PIL import Image
 
 #from unrealengine 
 
@@ -138,6 +136,8 @@ def standardTwcToUEPose(Twc):
 
 def main():
     import unrealcv
+    from PIL import Image
+    from tqdm import tqdm
 
     parser = argparse.ArgumentParser(description="Render images from UE poses for COLMAP")
     parser.add_argument('ue_pose_txt', help="Input pose file (timestamp x y z pitch yaw roll)")

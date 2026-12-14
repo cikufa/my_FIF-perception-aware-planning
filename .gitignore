@@ -108,3 +108,6 @@ pip-log.tx
 
 # matplotlib runtime config cache
 .mpl_config/
+
+# ActLoc checkout, pretrained weights and isolated Python environment
+/.actloc/
