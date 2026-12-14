@@ -1,5 +1,7 @@
 # Seven-route localization experiment
 
+For the data sources, hardware, planner flowcharts, image recovery, metrics and fairness decisions, see the [complete PIVOT, ActLoc and FIF evaluation guide](../../localization/README.md).
+
 The experiment crosses two visual pipelines, two map settings and four pointing policies. Each combination uses the seven fixed warehouse paths with 100 positions per path. This gives 112 plans and 11,200 requested query registrations. Each route follows the same ordered xyz samples at 0.1 s intervals throughout. The [planning ledger](planning.csv) and [pose and score archive](plans.npz) contain the plans for this run. Array names combine run, route and method. Pose arrays contain time and a row-major 4×4 camera-to-world matrix. ActLoc score arrays are indexed by sample, row and column.
 
 ## Inputs and frozen settings

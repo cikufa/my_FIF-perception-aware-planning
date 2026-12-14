@@ -1,0 +1,485 @@
+{
+  "scope": "Local inspection of completed run act_map_exp/trace_actloc/matrix for commit 13ac338. Software observed after completion. Run paths relative to the warehouse checkout or matrix root.",
+  "software": {
+    "python": "3.10.18",
+    "pycolmap": "0.6.1",
+    "numpy": "2.2.6",
+    "torch": "2.6.0+cpu",
+    "h5py": "3.12.1",
+    "opencv-python-headless": "4.11.0.86",
+    "scipy": "1.15.3",
+    "Pillow": "12.3.0",
+    "PyYAML": "6.0.2"
+  },
+  "sha256": {
+    "FOV_MANIFOLD_BIN": "e05549b017fb9902d88b79bb9efab51c193da6776807915245cfdda72073924c",
+    "colmap": "2e5d40fc368442959af0061add3758fdb8f740867e264ab74b3d61665e0b2e5c",
+    "trained_actloc.pth": "326783de90ff8502001d99013bdd9b766e66859e73c0ddf0201d68061ccac6f4",
+    "superpoint_v1.pth": "52b6708629640ca883673b5d5c097c4ddad37d8048b33f09c8ca0d69db12c40e",
+    "superpoint.db": "09a818320b2b62469682351edd7f51875198a3447a23934ac97cc5fb14cc0e1b",
+    "reference.h5": "330571a058e460bb8ef118a9633aec925740f2c97ffd80ed6fc51a4c098145d5",
+    "sift_r1_a30/reference/sparse/0/cameras.bin": "44fe53f99a3706bf49f70c598ed3222e30d816be96326cf57990a18039de7d2a",
+    "sift_r1_a30/reference/sparse/0/images.bin": "1105ef20cf4d38de9eb7154dc3894ad500998e8966b79649db4176ca85acb56d",
+    "sift_r1_a30/reference/sparse/0/points3D.bin": "bfb6f8a8e4c5aa676faaceebe08930f4ff943999480e6cd3f4b4dfb5ec1672fc",
+    "sift_r1_a30/pivot_landmarks/points3D.txt": "f2c21139ba765eb014711026ec01371e75f64273d4a67fab4ac4a7445f3dc631",
+    "sift_r2_a20/reference/sparse/0/cameras.bin": "44fe53f99a3706bf49f70c598ed3222e30d816be96326cf57990a18039de7d2a",
+    "sift_r2_a20/reference/sparse/0/images.bin": "c92cfee2d506fcdd8bc96f80a28ac4a9b2fc371f8aaed364e4d30e110b9c15d0",
+    "sift_r2_a20/reference/sparse/0/points3D.bin": "ec43a98a995f8515347145f4d120c8380f030e9ba76413f016fd75e484c986a6",
+    "sift_r2_a20/pivot_landmarks/points3D.txt": "03803d10e795f9369a724a67cfb0941971a00d1ccdb8c84dd8ca30e27023ae30",
+    "superpoint_r1_a30/reference/sparse/0/cameras.bin": "2f4951570db6d276971a88b025c47d8123b1e3ca4479fbb7b966ab85faf7c3ce",
+    "superpoint_r1_a30/reference/sparse/0/images.bin": "34ab8a4928b2678ee372d1db2ec0bb58156c726913a1e212bef47dabfaa40e2f",
+    "superpoint_r1_a30/reference/sparse/0/points3D.bin": "325300c5e13a463a5da5424f47fadc3a3c81b478a259ad3e1d56d8a1ae78e661",
+    "superpoint_r1_a30/pivot_landmarks/points3D.txt": "f6d578266419c9ca0035eb2dfabb5d48b35dd0f2d63852a380a466a8aa4ac8ef",
+    "superpoint_r2_a20/reference/sparse/0/cameras.bin": "2f4951570db6d276971a88b025c47d8123b1e3ca4479fbb7b966ab85faf7c3ce",
+    "superpoint_r2_a20/reference/sparse/0/images.bin": "5e0570aa77097ca3182dd1795acd1c83cc68adc41fe99781f337e17f608ee950",
+    "superpoint_r2_a20/reference/sparse/0/points3D.bin": "ae34daed26c159ec107811425b6b23b3e3ce5fc1fa2dc34d7e0b6441d442fd16",
+    "superpoint_r2_a20/pivot_landmarks/points3D.txt": "a3dacbb4e4dfa3776a9051d5cca97ef37a12adb27399d7925213cefdacda7b93",
+    "reference_image_list": "7f035caff29753343367f81ba529d2b8b4e0a3b6ccf2f35f46326a62b3e4765f",
+    "act_map_exp/exp_data/warehouse_FIF/gp_info_r1_a30/gp_info_layer.protobuf": "0ec56c899f12b9d063808be4f0f2411b41282937547f716c38dbc1d747e1e206",
+    "act_map_exp/exp_data/warehouse_FIF/gp_info_r1_a30/occ_layer.protobuf": "4779f8388455e6352df309159b5e9916509767785a8924c559b789535ceef902",
+    "act_map_exp/exp_data/warehouse_FIF/gp_info_r2_a20/gp_info_layer.protobuf": "66ba0efa89ce1649be865312a960dd0b8e887c4f57ef822c80be2eb6696d020b",
+    "act_map_exp/exp_data/warehouse_FIF/gp_info_r2_a20/occ_layer.protobuf": "a8b38883fca850a58a1b3678f1cbc305835fd59f6a83c27dd9773b805f9c3525",
+    "act_map_exp/exp_data/warehouse_depth_and_landmarks/depthmap.proto": "fd8692dd6a41244a629be8def178cd74afdc0e97effb14b80739db4453e938fe",
+    "act_map_exp/exp_data/warehouse_voxblox/tsdf_esdf_max10.vxblx": "f48a489a9ab8d7ab2fc0e202a00945a02f15dcffbff80256ac837ab0b449a75a"
+  },
+  "superpoint_reference": {
+    "images": 444,
+    "descriptor_shape_first_image": [
+      256,
+      1235
+    ],
+    "uncertainty_px": [
+      2.0
+    ],
+    "total_keypoints": 575410
+  },
+  "routes": {
+    "warehouse_bottom": {
+      "waypoints": [
+        [
+          0.0,
+          53.0,
+          2.0,
+          0.0
+        ],
+        [
+          0.5,
+          21.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 101,
+      "camera_spacing_m": {
+        "min": 9.88250699068589e-05,
+        "median": 0.305460392349189,
+        "p95": 0.7032666044815283,
+        "max": 0.7087025435368779,
+        "mean": 0.32453712443449284
+      },
+      "closest_reference_center_m": 0.17197700485949707
+    },
+    "warehouse_diagonal": {
+      "waypoints": [
+        [
+          0.0,
+          53.0,
+          2.0,
+          0.0
+        ],
+        [
+          -16.5,
+          16.5,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 101,
+      "camera_spacing_m": {
+        "min": 0.0001238287972054718,
+        "median": 0.37998062962276585,
+        "p95": 0.8798534812034504,
+        "max": 0.8874403419746927,
+        "mean": 0.40585015873637714
+      },
+      "closest_reference_center_m": 0.17570703118759612
+    },
+    "warehouse_left": {
+      "waypoints": [
+        [
+          -4.0,
+          16.0,
+          2.0,
+          0.0
+        ],
+        [
+          -20.0,
+          50.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 93,
+      "camera_spacing_m": {
+        "min": 9.72728985370446e-05,
+        "median": 0.35554999256187275,
+        "p95": 0.8255103468713186,
+        "max": 0.8316767019388557,
+        "mean": 0.3802526091148219
+      },
+      "closest_reference_center_m": 0.2769849155523711
+    },
+    "warehouse_mid": {
+      "waypoints": [
+        [
+          -4.0,
+          16.0,
+          2.0,
+          0.0
+        ],
+        [
+          -10.0,
+          50.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 53,
+      "camera_spacing_m": {
+        "min": 9.973208489009003e-05,
+        "median": 0.3291067976514682,
+        "p95": 0.7586599261789649,
+        "max": 0.7647587114491775,
+        "mean": 0.3498553804701179
+      },
+      "closest_reference_center_m": 0.24636835303010626
+    },
+    "warehouse_right": {
+      "waypoints": [
+        [
+          -4.0,
+          16.0,
+          2.0,
+          0.0
+        ],
+        [
+          -0.0,
+          50.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 88,
+      "camera_spacing_m": {
+        "min": 0.0005083374881216321,
+        "median": 0.3887786599874833,
+        "p95": 0.7457034448535732,
+        "max": 0.7562033184785458,
+        "mean": 0.3782181702467539
+      },
+      "closest_reference_center_m": 0.2787449444422369
+    },
+    "warehouse_side": {
+      "waypoints": [
+        [
+          -0.0,
+          20.0,
+          2.0,
+          0.0
+        ],
+        [
+          -20.0,
+          20.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 2,
+      "camera_spacing_m": {
+        "min": 1.064806986810325e-06,
+        "median": 0.1898060780779005,
+        "p95": 0.4396138641287289,
+        "max": 0.4428750058842006,
+        "mean": 0.20202019126456264
+      },
+      "closest_reference_center_m": 0.49481927247671337
+    },
+    "warehouse_top": {
+      "waypoints": [
+        [
+          0.0,
+          56.0,
+          2.0,
+          0.0
+        ],
+        [
+          -22.0,
+          53.0,
+          2.0,
+          0.0
+        ]
+      ],
+      "segments": [
+        5
+      ],
+      "seconds": 10,
+      "ceres_log_entries": 11,
+      "camera_spacing_m": {
+        "min": 3.793544094295311e-05,
+        "median": 0.20481687496640372,
+        "p95": 0.49033937651895365,
+        "max": 0.4991210937309913,
+        "mean": 0.22533264265126746
+      },
+      "closest_reference_center_m": 0.2929573697459798
+    }
+  },
+  "maps": {
+    "sift_r1_a30": {
+      "images": 444,
+      "refs_with_landmarks": 434,
+      "different_image_ids_vs_r1": [],
+      "points": 1462,
+      "observations": 11411,
+      "mean_track_length": 7.805061559507524,
+      "mean_reprojection_error_px": 0.2856875522087966,
+      "pivot": {
+        "base_step_scale": 2.6592784791660717,
+        "fov_schedule": "30",
+        "ks": 40.93328581559948,
+        "ks_transition_deg": 15.9,
+        "max_iteration": 30,
+        "max_step_deg": 3.7571113087300274,
+        "min_step_deg": 1.883325430679841,
+        "step_norm_mode": "points",
+        "trajectory_jacobian_step": 0.2
+      },
+      "planner_landmarks": 1445,
+      "actloc_error_filtered": 1315,
+      "actloc_empty": 139,
+      "actloc_crop_counts": {
+        "min": 0.0,
+        "median": 18.0,
+        "p95": 173.0,
+        "max": 360.0,
+        "mean": 43.34
+      },
+      "pivot_depth_visible_counts": {
+        "min": 68.0,
+        "median": 183.0,
+        "p95": 336.0,
+        "max": 390.0,
+        "mean": 202.67
+      }
+    },
+    "sift_r2_a20": {
+      "images": 444,
+      "refs_with_landmarks": 444,
+      "different_image_ids_vs_r1": [
+        "00181.png",
+        "00196.png"
+      ],
+      "points": 3504,
+      "observations": 28156,
+      "mean_track_length": 8.035388127853881,
+      "mean_reprojection_error_px": 0.37429615140464745,
+      "pivot": {
+        "base_step_scale": 2.6592784791660717,
+        "fov_schedule": "20",
+        "ks": 40.93328581559948,
+        "ks_transition_deg": 15.9,
+        "max_iteration": 30,
+        "max_step_deg": 3.7571113087300274,
+        "min_step_deg": 1.883325430679841,
+        "step_norm_mode": "points",
+        "trajectory_jacobian_step": 0.2
+      },
+      "planner_landmarks": 3470,
+      "actloc_error_filtered": 2583,
+      "actloc_empty": 106,
+      "actloc_crop_counts": {
+        "min": 0.0,
+        "median": 28.0,
+        "p95": 251.0,
+        "max": 601.0,
+        "mean": 72.72142857142858
+      },
+      "pivot_depth_visible_counts": {
+        "min": 205.0,
+        "median": 450.0,
+        "p95": 746.1499999999999,
+        "max": 792.0,
+        "mean": 477.8757142857143
+      }
+    },
+    "superpoint_r1_a30": {
+      "images": 444,
+      "refs_with_landmarks": 444,
+      "different_image_ids_vs_r1": [],
+      "points": 5924,
+      "observations": 46357,
+      "mean_track_length": 7.825286968264686,
+      "mean_reprojection_error_px": 0.44139811806277374,
+      "pivot": {
+        "base_step_scale": 2.6592784791660717,
+        "fov_schedule": "30",
+        "ks": 40.93328581559948,
+        "ks_transition_deg": 15.9,
+        "max_iteration": 30,
+        "max_step_deg": 3.7571113087300274,
+        "min_step_deg": 1.883325430679841,
+        "step_norm_mode": "points",
+        "trajectory_jacobian_step": 0.2
+      },
+      "planner_landmarks": 5924,
+      "actloc_error_filtered": 3687,
+      "actloc_empty": 24,
+      "actloc_crop_counts": {
+        "min": 0.0,
+        "median": 27.5,
+        "p95": 314.39999999999964,
+        "max": 655.0,
+        "mean": 85.83428571428571
+      },
+      "pivot_depth_visible_counts": {
+        "min": 411.0,
+        "median": 851.0,
+        "p95": 1468.0,
+        "max": 1619.0,
+        "mean": 952.6242857142857
+      }
+    },
+    "superpoint_r2_a20": {
+      "images": 444,
+      "refs_with_landmarks": 444,
+      "different_image_ids_vs_r1": [],
+      "points": 16772,
+      "observations": 132109,
+      "mean_track_length": 7.876758883854042,
+      "mean_reprojection_error_px": 0.7510871985388567,
+      "pivot": {
+        "base_step_scale": 2.6592784791660717,
+        "fov_schedule": "20",
+        "ks": 40.93328581559948,
+        "ks_transition_deg": 15.9,
+        "max_iteration": 30,
+        "max_step_deg": 3.7571113087300274,
+        "min_step_deg": 1.883325430679841,
+        "step_norm_mode": "points",
+        "trajectory_jacobian_step": 0.2
+      },
+      "planner_landmarks": 16772,
+      "actloc_error_filtered": 3757,
+      "actloc_empty": 9,
+      "actloc_crop_counts": {
+        "min": 0.0,
+        "median": 34.0,
+        "p95": 276.0,
+        "max": 538.0,
+        "mean": 82.08285714285714
+      },
+      "pivot_depth_visible_counts": {
+        "min": 938.0,
+        "median": 1869.0,
+        "p95": 2835.6499999999996,
+        "max": 3105.0,
+        "mean": 1896.4714285714285
+      }
+    }
+  },
+  "reference_image_digest_recipe": "SHA256 of sorted UTF-8 lines with filename, single space, lowercase SHA256 and LF",
+  "pointing_changes": {
+    "optimized_depthmap": {
+      "pairs": 2772,
+      "optical_axis_deg": {
+        "min": 0.0014154083944886544,
+        "median": 1.312232303123134,
+        "p95": 15.706504376284206,
+        "max": 83.01485280278244,
+        "mean": 3.555737113833875
+      },
+      "rotation_deg": {
+        "min": 0.0014190060193848201,
+        "median": 1.386725356706132,
+        "p95": 15.854269768274383,
+        "max": 84.63747046312804,
+        "mean": 3.6082025696100324
+      }
+    },
+    "optimized_none": {
+      "pairs": 2772,
+      "optical_axis_deg": {
+        "min": 0.0018382119358459007,
+        "median": 0.706806140983489,
+        "p95": 10.856508011594634,
+        "max": 85.25395036675285,
+        "mean": 2.4502155819063622
+      },
+      "rotation_deg": {
+        "min": 0.0031197515501885107,
+        "median": 0.7292231223005143,
+        "p95": 10.858811160072305,
+        "max": 86.14001990683657,
+        "mean": 2.4686684065287974
+      }
+    },
+    "actloc": {
+      "pairs": 2772,
+      "optical_axis_deg": {
+        "min": 0.0,
+        "median": 0.0,
+        "p95": 43.958206062331975,
+        "max": 180.0,
+        "mean": 5.676605896524389
+      },
+      "rotation_deg": {
+        "min": 0.0,
+        "median": 0.0,
+        "p95": 44.537488589804404,
+        "max": 180.0,
+        "mean": 6.0327890032164335
+      }
+    },
+    "actloc_single": {
+      "pairs": 2772,
+      "optical_axis_deg": {
+        "min": 0.0,
+        "median": 0.0,
+        "p95": 80.60871364688695,
+        "max": 180.0,
+        "mean": 11.52158269431153
+      },
+      "rotation_deg": {
+        "min": 0.0,
+        "median": 0.0,
+        "p95": 82.0529222103682,
+        "max": 180.0,
+        "mean": 12.29954225142901
+      }
+    }
+  }
+}

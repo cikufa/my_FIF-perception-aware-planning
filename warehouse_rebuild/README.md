@@ -1,6 +1,6 @@
 # PIVOT/FIF warehouse reproduction
 
-Open the [localization viewer](viewer/README.md) to compare PIVOT, ActLoc and FIF side by side. See the [seven-route experiment](actloc/matrix/README.md) for the protocol and saved results.
+Start with the [PIVOT, ActLoc and FIF evaluation guide](localization/README.md) for the full pipeline, flowcharts, data provenance and [fairness decisions](localization/README.md#10-fairness-decisions). Open the [localization viewer](viewer/README.md) to compare frames or see the [seven-route experiment](actloc/matrix/README.md) for the protocol and saved results.
 
 The [ActLoc baseline](actloc/README.md) runs the released checkpoint on PIVOT's fixed camera path and compares both methods with the same renderer and COLMAP reference. See the [paired pilot and limitations](actloc/VALIDATION.md).
 

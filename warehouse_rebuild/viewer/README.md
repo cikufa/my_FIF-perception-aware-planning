@@ -1,5 +1,7 @@
 # PIVOT localization viewer
 
+The [evaluation guide](../localization/README.md) explains where each frame and score came from, which comparisons share camera positions and [which controls are still needed](../localization/README.md#10-fairness-decisions).
+
 [Open the viewer in the warehouse VM](http://127.0.0.1:8501). If it is stopped, run the following from the repository root. The setup script uses uv to create an isolated Python 3.10 environment. It is already installed on the development VM.
 
 ```bash

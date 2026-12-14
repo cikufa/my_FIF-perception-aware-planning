@@ -1,5 +1,7 @@
 # Comparing PIVOT and ActLoc on the same visual features
 
+The [evaluation guide](../localization/README.md) traces the recorded run from inputs to scores. Its [decision table](../localization/README.md#10-fairness-decisions) separates the controls already tested from the proposed next experiments, including FIF.
+
 **We evaluated both planners with SIFT and SuperPoint on each map and route.** The [seven-route experiment](matrix/README.md) extends the [SIFT pilot](VALIDATION.md) with a shared SuperPoint and hloc pipeline, a PIVOT ablation without depth filtering and single-view ActLoc. The [results](matrix/results/README.md) also show how renderer failures and empty ActLoc neighborhoods affect the comparison.
 
 ## Why the feature family matters
