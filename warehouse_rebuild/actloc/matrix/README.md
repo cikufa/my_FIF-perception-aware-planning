@@ -45,3 +45,7 @@ bash "$tools/worker.sh" "$root" report
 ```
 
 `report/metrics.csv` and `report/queries.csv` cover only validated batches. `report/pooled.csv` appears when at least one route and map combination has all four results. It pools only those complete groups, separately by front end and map. The primary pair is PIVOT with depth and ActLoc with λ = 0.02. Registration and success fractions use every requested sample in the indicated subset. Means over registered images retain outliers, and successful-only means use both strict thresholds of 5 m and 10°. The paired nonempty rows condition on joint registrations and an ActLoc prediction. See [the pilot definitions](../README.md#results-and-accounting).
+
+## Archived results
+
+The [results directory](results/) is a checkpoint. Use [status.json](results/status.json) for its coverage and the run directory on the VM for live progress. The [audit](audit.py) recomputes errors from the saved ground truth and Unreal estimate lists. Run it with the isolated Python environment and the same root, using `--partial` for a checkpoint. The [audit ledger](results/audit.csv) includes counts of estimates outside the planning threshold and distinct image hashes. The [localization archive](results/localizations.npz) stores per-batch 3×4 camera-to-world estimates with NaNs for missed poses, the ground truth in COLMAP order (qw, qx, qy, qz, tx, ty, tz), and SuperPoint support counts (keypoints, distinct correspondences, inliers).
