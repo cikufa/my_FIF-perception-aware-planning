@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 from io import BytesIO
-import os
 from pathlib import Path
 import time
 import zipfile

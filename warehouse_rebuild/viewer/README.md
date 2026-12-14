@@ -11,10 +11,12 @@ The server listens on loopback only. A browser on another computer can use a loc
 
 ## What to look at first
 
+![The frame inspector at Mid, R1, SuperPoint, sample 24. PIVOT Depth and ActLoc Multi pass. FIF GP-D returns a pose 43.08 m away.](inspector.png)
+
 1. Start on **Mid / R1 / SuperPoint**. The colored buttons toggle individual PIVOT, ActLoc and FIF variants. Choose **Compare both** in the sidebar to put SIFT and SuperPoint on screen together. Set the threshold before interpreting the counts.
 2. In **Frame inspector**, select **Methods disagree**. Click or drag on a strip or error chart, use the arrow keys after focusing the viewer, or play the filtered sequence. The filter controls stepping and playback. You can still jump to any frame manually. Click a camera image to enlarge or save the full PNG or archived preview. Each title shows the method, pipeline and registration outcome.
 3. **Head-to-head** aligns two series by timestamp on the selected map. Inspect samples where only one method passes or pool every shared route. The distributions show one error at a time. The pass rates require both limits. You can restrict the comparison to joint registrations, nonempty ActLoc crops or frames with two usable original images. Each restriction changes the denominator.
-4. **Benchmarks** shows route heatmaps, common-route totals and downloadable measurements. To pool all seven routes, select only methods evaluated on all seven. Blank cells have no applicable measurement. **3D trajectories** shows landmark clouds, planned camera frustums and registered camera centers. Toggle distant estimates to see gross errors. The second chart shows the angle between consecutive pointing directions.
+4. **Benchmarks** shows route heatmaps, common-route totals and downloadable measurements. When FIF is selected alongside PIVOT and ActLoc, a separate table preserves the fixed-center totals across seven routes. Blank cells have no applicable measurement. **3D trajectories** shows landmark clouds, planned camera frustums and registered camera centers. Toggle distant estimates to see gross errors. The second chart shows the angle between consecutive pointing directions.
 5. **Run status** shows the source, capture counts and completed evaluations. Refresh results to pick up more checked batches in a running experiment.
 
 ## Interpretation

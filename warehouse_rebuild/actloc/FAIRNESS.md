@@ -1,6 +1,6 @@
 # Comparing PIVOT and ActLoc on the same visual features
 
-**Run both planners twice per map and route.** Keep the [SIFT pilot](VALIDATION.md) as a test under PIVOT's warehouse pipeline. Add a shared SuperPoint and hloc condition to test both planners with the feature family used for ActLoc training. Implementation and evaluation details are in the [seven-route experiment](matrix/README.md).
+**We evaluated both planners with SIFT and SuperPoint on each map and route.** The [seven-route experiment](matrix/README.md) extends the [SIFT pilot](VALIDATION.md) with a shared SuperPoint and hloc pipeline, a PIVOT ablation without depth filtering and single-view ActLoc. The [results](matrix/results/README.md) also show how renderer failures and empty ActLoc neighborhoods affect the comparison.
 
 ## Why the feature family matters
 
@@ -8,7 +8,9 @@
 
 The paper reports 91.92% ActLoc success with SuperPoint and 22.22% with SIFT at 0.1 m and 1° on ScanNet (Tables 1 and 9). The corresponding upper bounds also change from 100% to 56.57%. This is evidence that reconstruction and localization affect achievable performance. These single-view numbers cannot predict the effect on a warehouse trajectory.
 
-## Proposed warehouse procedure
+## Warehouse comparison design
+
+The steps below explain how to set up the shared inputs. The [implemented protocol](matrix/README.md) records the exact configurations. Matching the two pipelines on density, motion constraints, tuning budget and sampling distance would require additional runs.
 
 1. **Reuse the mapping cameras.** The two warehouse references contain the same 444 registered images, with identical image hashes, intrinsics and extrinsics. Extract SuperPoint once with [hloc](https://github.com/cvg/Hierarchical-Localization), cache matches and triangulate at the fixed metric poses. Preserve image names, scale, RGB, reprojection errors and observation tracks. Verify colors explicitly because ActLoc uses them.
 2. **Build separate map variants.** Follow the [warehouse reconstruction settings](../../act_map_exp/mapping_with_UE.md) for maximum reprojection error and minimum triangulation angle. Use 1 px and 30° for r1, 2 px and 20° for r2. Record actual point counts, crop coverage and track lengths. The thresholds need not yield equal densities across feature families. For a density study, also hold PIVOT's optimizer half-angle fixed across maps. The current [run preparation](../prepare_run.py) changes that angle with the map. The shared renderer uses a 90° horizontal field of view.

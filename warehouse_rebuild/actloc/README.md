@@ -1,5 +1,7 @@
 # ActLoc as a PIVOT localization baseline
 
+Open the [Streamlit viewer](../viewer/README.md) to inspect synchronized images, errors and 3D paths. The [warehouse results](matrix/results/README.md) separate fixed-center pointing from the supplementary FIF trajectories.
+
 Use this for the fixed camera path in PIVOT §V-C. It compares the released multi-view ActLoc policy with the existing depth-filtered PIVOT optimizer. Both receive the same sampled camera centers from the xyz-only trajectory and use the same renderer, intrinsics, reference model and COLMAP registration. The result measures **zero-shot transfer to the warehouse SIFT maps**. The [pilot and checks](VALIDATION.md) document the tested scope.
 
 The [seven-route experiment](matrix/README.md) adds the shared SuperPoint pipeline, PIVOT without depth filtering and single-view ActLoc. See the [fairness controls](FAIRNESS.md) for the rationale. The pilot commands below use SIFT.

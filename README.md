@@ -1,5 +1,7 @@
 # Fisher Information Field: an Efficient and Differentiable Map for Perception-aware Planning
 
+For the warehouse localization experiment, see the [PIVOT, ActLoc and FIF viewer](warehouse_rebuild/viewer/README.md), [results](warehouse_rebuild/actloc/matrix/results/README.md) and [experiment protocol](warehouse_rebuild/actloc/matrix/README.md).
+
 [![Fisher Information Field for Perception-aware Planning](./doc/ytb_thumbnail.png)](https://youtu.be/auQCljSmDKI)
 
 > :pushpin: For an earlier version of this work that was published at ICRA 19, please checkout the `icra19` branch.

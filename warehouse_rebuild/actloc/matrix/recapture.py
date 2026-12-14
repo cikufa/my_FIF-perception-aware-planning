@@ -12,11 +12,16 @@ from PIL import Image
 import unrealcv
 
 
-def move(client, pose):
+def move(client, pose, separate=False):
     requested = np.r_[pose[:3] * 100.0, [round(float(v), 2) for v in pose[3:]]]
-    text = " ".join("%.6f" % v for v in requested)
-    if client.request("vset /camera/0/pose " + text) not in ("ok", b"ok"):
-        raise RuntimeError("Camera command rejected")
+    # A second pass can also replay the two commands used by my_render_ue.
+    commands = (
+        [("location", requested[:3]), ("rotation", requested[3:])] if separate else [("pose", requested)]
+    )
+    for field, values in commands:
+        text = " ".join("%.6f" % v for v in values)
+        if client.request("vset /camera/0/" + field + " " + text) not in ("ok", b"ok"):
+            raise RuntimeError("Camera command rejected")
     time.sleep(2.0)
     actual = np.array(client.request("vget /camera/0/pose").split(), dtype=float)
     np.testing.assert_allclose(actual[:3], requested[:3], atol=0.1, rtol=0)
@@ -50,7 +55,7 @@ def main(dest, meta):
             for i in order:
                 name = "%05d.png" % i
                 target = dest / "pending/images" / name
-                actual = move(client, poses[i, 1:])
+                actual = move(client, poses[i, 1:], separate=attempt > 0)
                 png = client.request("vget /camera/0/lit png")
                 with Image.open(BytesIO(png)) as image:
                     if image.size != (640, 480):
@@ -69,7 +74,10 @@ def main(dest, meta):
                 )
                 if not bad:
                     tmp = target.with_suffix(".tmp")
-                    tmp.write_bytes(png)
+                    with tmp.open("wb") as stream:
+                        stream.write(png)
+                        stream.flush()
+                        os.fsync(stream.fileno())
                     tmp.replace(target)
                 else:
                     retry.append(i)

@@ -61,6 +61,11 @@ THRESHOLDS = {
 }
 
 
+def nonempty(path):
+    """A power loss can leave a filename behind before its data reaches disk."""
+    return path.is_file() and path.stat().st_size > 0
+
+
 @dataclass(frozen=True)
 class View:
     front: str
@@ -112,15 +117,15 @@ class View:
 
     @property
     def preview(self):
-        return self.archived and self.preview_file.is_file()
+        return self.archived and nonempty(self.preview_file)
 
     @property
     def ready(self):
         if self.archived:
             return self.key in archive_results(self.corrected)
-        return (
-            self.folder / ("checked.json" if self.source in ("Matrix", "GP-D") else "pose_errors.txt")
-        ).is_file()
+        if self.source in ("Matrix", "GP-D") and not nonempty(self.folder / "checked.json"):
+            return False
+        return nonempty(self.folder / "pose_errors.txt")
 
 
 def result_dir(corrected):
@@ -204,7 +209,7 @@ def uniform_samples(v):
             return None
         return archive_quality().get(v.key, [])
     path = ROOT / "recovery/quality" / (v.key + ".json")
-    return json.loads(path.read_text())["uniform"] if path.is_file() else None
+    return json.loads(path.read_text())["uniform"] if nonempty(path) else None
 
 
 def sample_indices(n, count):
@@ -302,7 +307,7 @@ def register_images(v, indices):
     for index, sample in enumerate(indices):
         name = f"{index:05d}.png"
         image, output = path / name, target / name
-        if not image.is_file() or image.is_symlink():
+        if image.is_symlink() or not nonempty(image):
             continue
         if not output.exists():
             try:

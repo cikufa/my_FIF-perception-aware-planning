@@ -33,6 +33,18 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(list(d.sample_indices(100, 1)), [0])
         self.assertEqual(list(d.sample_indices(100, 0)), [])
 
+    def test_empty_marker_is_not_a_completed_batch(self):
+        folder = d.ROOT / "experiment"
+        folder.mkdir(parents=True)
+        view = d.View("sift", "r1_a30", "warehouse_mid", "actloc", folder)
+        (folder / "checked.json").touch()
+        (folder / "pose_errors.txt").write_text("00000.png nan nan\n")
+        self.assertFalse(view.ready)
+        (folder / "checked.json").write_text('{"total": 1}')
+        self.assertTrue(view.ready)
+        (folder / "pose_errors.txt").write_bytes(b"")
+        self.assertFalse(view.ready)
+
     def test_all_reported_rates_match(self):
         for version in [False, True] if d.has_recovery() else [False]:
             views = {v.key: v for v in d.discover(version)}

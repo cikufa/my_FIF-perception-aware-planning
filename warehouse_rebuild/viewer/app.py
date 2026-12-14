@@ -47,7 +47,7 @@ div[role=radiogroup]{padding:3px 0;gap:1rem}
 available = d.has_recovery()
 corrected = False
 if available:
-    complete = not d.ROOT.exists() or (d.ROOT / "recovery/report/complete.json").is_file()
+    complete = not d.ROOT.exists() or d.nonempty(d.ROOT / "recovery/report/complete.json")
     # Place the capture selector after the other experiment controls.
     corrected = (
         st.session_state.get("capture_version", "Recaptured" if complete else "Original") == "Recaptured"
@@ -198,7 +198,7 @@ def frame_page():
                         sample=idx,
                         time_s=d.trace(v)[idx, 0],
                         original_uniform=np.isin(idx, bad) if bad is not None else None,
-                        recaptured=v.corrected,
+                        recaptured=np.isin(idx, bad) if v.corrected and bad is not None else False,
                         translation_m=e[:, 0],
                         rotation_deg=e[:, 1],
                         status=d.outcomes(e, limit),
@@ -380,6 +380,7 @@ def benchmark():
         [
             "success",
             "missed",
+            "original_uniform",
             "outside",
             "pass_m",
             "pass_deg",
@@ -391,6 +392,7 @@ def benchmark():
         format_func=lambda x: {
             "success": "Success rate",
             "missed": "Unregistered queries",
+            "original_uniform": "Original uniform frames",
             "outside": "Poses outside limits",
             "pass_m": "Mean translation on successes (m)",
             "pass_deg": "Mean rotation on successes (°)",
@@ -430,9 +432,20 @@ def benchmark():
     st.caption(
         "SP means SuperPoint. Blank cells have no eligible measurements. FIF was planned on the SIFT field and has separate camera positions."
     )
-    st.subheader("Matched route totals")
+    # Keep the seven-route pointing experiment visible when the user also selects FIF.
+    primary = [m for m in methods if m in {d.NAMES[k] for k in d.PRIMARY}]
+    if primary and len(primary) < len(methods):
+        totals(stats, ready, primary, "Fixed camera centers", "fixed_centers")
+    totals(stats, ready, methods, "Routes shared by all selected methods", "matched_totals")
+    per_route(stats)
+
+
+def totals(stats, ready, methods, title, file):
+    st.subheader(title)
     st.caption(
-        "Totals include only complete routes shared by every selected method, computed separately for each map and feature pipeline."
+        "PIVOT and ActLoc share the same camera positions. These totals include every completed route shared by the selected pointing policies."
+        if file == "fixed_centers"
+        else "Each map and feature pipeline uses the intersection of completed routes. Including FIF limits this comparison to shared routes and allows the camera centers to differ."
     )
     aggregates = []
     for (f, ds), chunk in stats.groupby(["front", "map"]):
@@ -477,9 +490,12 @@ def benchmark():
                 )
             },
         )
-        download(a, "Download matched totals", "matched_totals")
+        download(a, "Download " + title.lower(), file)
     else:
         st.info("No common completed routes. Remove methods without results to expand coverage.")
+
+
+def per_route(stats):
     st.subheader("Per-route measurements")
     st.caption(
         "Pass means are conditional on the selected threshold. Registered means include gross errors. Pointing steps are angles between successive optical axes."

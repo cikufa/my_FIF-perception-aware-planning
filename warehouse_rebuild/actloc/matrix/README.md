@@ -48,7 +48,7 @@ bash "$tools/worker.sh" "$root" report
 
 ## Archived results
 
-The [results directory](results/) is a checkpoint. Use [status.json](results/status.json) for its coverage and the run directory on the VM for live progress. The [audit](audit.py) recomputes errors from the saved ground truth and Unreal estimate lists. Run it with the isolated Python environment and the same root, using `--partial` for a checkpoint. The [audit ledger](results/audit.csv) includes counts of estimates outside the planning threshold and distinct image hashes. The [localization archive](results/localizations.npz) stores per-batch 3×4 camera-to-world estimates with NaNs for missed poses, the ground truth in COLMAP order (qw, qx, qy, qz, tx, ty, tz), and SuperPoint support counts (keypoints, distinct correspondences, inliers).
+The [final results](results/README.md) cover all seven routes. The main [status file](results/status.json) covers 112 batches, with the four FIF batches reported separately. The results directory holds the recaptured run, and [original](results/original/) preserves the first pass. The [audit](audit.py) recomputes errors from the saved ground truth and Unreal estimate lists. Run it with the isolated Python environment and the same root, using `--partial` for a checkpoint. The [audit ledger](results/audit.csv) includes counts of estimates outside the planning threshold and distinct image hashes. The [localization archive](results/localizations.npz) stores per-batch 3×4 camera-to-world estimates with NaNs for missed poses, the ground truth in COLMAP order (qw, qx, qy, qz, tx, ty, tz), and SuperPoint support counts (keypoints, distinct correspondences, inliers).
 
 ## Image inspection and recapture
 
