@@ -1,0 +1,10 @@
+#!/bin/bash
+# Run the exact CPU binary with its staged Bionic libraries outside ROS.
+set -eu
+base="$HOME/fov_ws/tools/bionic-root/usr/lib"
+export LD_LIBRARY_PATH="$base/x86_64-linux-gnu:$base"
+case "$1" in
+  matches_importer) set -- "$@" --SiftMatching.num_threads "${SIFT_THREADS:-16}" ;;
+  feature_extractor) set -- "$@" --SiftExtraction.num_threads 6 ;;
+esac
+exec "$HOME/fov_ws/colmap-3.7-install/bin/colmap" "$@"

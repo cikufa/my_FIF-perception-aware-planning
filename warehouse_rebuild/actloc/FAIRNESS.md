@@ -1,6 +1,6 @@
 # Comparing PIVOT and ActLoc on the same visual features
 
-**Run both planners twice per map and route.** Keep the [SIFT pilot](VALIDATION.md) as a test under PIVOT's warehouse pipeline. Add a shared SuperPoint and hloc condition to test both planners with the feature family used for ActLoc training. The SuperPoint condition is proposed here. It has no warehouse scores yet.
+**Run both planners twice per map and route.** Keep the [SIFT pilot](VALIDATION.md) as a test under PIVOT's warehouse pipeline. Add a shared SuperPoint and hloc condition to test both planners with the feature family used for ActLoc training. Implementation and evaluation details are in the [seven-route experiment](matrix/README.md).
 
 ## Why the feature family matters
 

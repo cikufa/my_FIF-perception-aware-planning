@@ -138,6 +138,7 @@ def main():
     parser.add_argument("run", type=Path, help="prepared warehouse run with PIVOT xyz poses")
     parser.add_argument("--repo", type=Path, default=ROOT / ".actloc/ActLoc")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--resume", action="store_true", help="skip complete plans with matching settings")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--lambda", dest="penalty", type=float, default=0.02,
                         help="released multi-view penalty, zero for single-view selection")
@@ -173,7 +174,16 @@ def main():
                     threads=torch.get_num_threads(), landmarks=args.landmarks, empty=args.empty,
                     penalty=args.penalty, scene_and_model_load_s=perf_counter()-start)
     for route in cfg["register_optimized"]["trajectories"]:
-        plan_route(run / "traj_opt_xyz" / route / (route + "_none"), args, scene, model,
+        source = run / "traj_opt_xyz" / route / (route + "_none")
+        path = source / args.name
+        if args.resume and (path / "actloc.json").exists():
+            saved = json.loads((path / "actloc.json").read_text())
+            if any(saved.get(k) != v for k, v in metadata.items() if k != "scene_and_model_load_s"):
+                raise ValueError("Settings changed for " + str(path))
+            from compare import check_poses
+            check_poses(source, path)
+            continue
+        plan_route(source, args, scene, model,
                    backend, device, dtype, metadata)
 
 
