@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #1a2b3a;
+        font: 14px/1.45 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        border: 1px solid #d6dfe5;
+        background: white;
+        border-radius: 8px;
+        padding: 7px 11px;
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover {
+        background: #edf5f6;
+        border-color: #95b5ba;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #2ba69b;
+      }
+      .row,
+      .split,
+      .line {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .split {
+        justify-content: space-between;
+      }
+      .line {
+        flex-wrap: nowrap;
+      }
+      .muted,
+      .small,
+      small {
+        color: #596e80;
+        font-size: 12px;
+      }
+      b {
+        font-weight: 650;
+      }
+      h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 650;
+      }
+      #choices {
+        padding: 0 0 10px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .chip {
+        border-radius: 28px;
+        padding: 6px 11px;
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .chip[aria-pressed="true"] {
+        color: var(--c);
+        background: color-mix(in srgb, var(--c) 7%, white);
+        border-color: var(--c);
+      }
+      .chip[aria-pressed="false"] {
+        color: #627586;
+      }
+      .dot {
+        display: inline-block;
+        vertical-align: middle;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--c);
+        flex: none;
+      }
+      .panel,
+      .tile {
+        background: white;
+        border: 1px solid #dce4e9;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px #192e3706;
+      }
+      #transport {
+        padding: 10px 13px;
+        margin-bottom: 12px;
+      }
+      .step {
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+      }
+      #play {
+        background: #0e6866;
+        color: white;
+        border-color: #0e6866;
+      }
+      input[type="range"] {
+        accent-color: #0d7470;
+        flex: 1;
+        min-width: 60px;
+        cursor: pointer;
+      }
+      #frame {
+        width: 56px;
+        text-align: center;
+        border: 1px solid #d1dde5;
+        padding: 5px 2px;
+        border-radius: 6px;
+        font-family: monospace;
+        font-weight: bold;
+      }
+      #transport select {
+        font-size: 12px;
+        height: 34px;
+        padding: 0 6px;
+      }
+      #time {
+        font-family: monospace;
+        font-size: 13px;
+        color: #416174;
+        white-space: nowrap;
+      }
+      #cards {
+        display: grid;
+        grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .cardhead {
+        padding: 11px 13px;
+      }
+      .cardhead b {
+        font-size: 14px;
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        border-radius: 5px;
+        background: #edf2f6;
+        color: #526677;
+        padding: 3px 6px;
+      }
+      .visual {
+        position: relative;
+        background: #1b2732;
+        aspect-ratio: 4/3;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        cursor: zoom-in;
+      }
+      .visual img,
+      .visual canvas {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        left: 0;
+        top: 0;
+      }
+      .visual canvas {
+        pointer-events: none;
+      }
+      .blank {
+        max-width: 80%;
+        text-align: center;
+        color: #d0dee5;
+        font-size: 13px;
+      }
+      .expand {
+        position: absolute;
+        right: 10px;
+        top: 10px;
+        color: white;
+        background: #0b1829ad;
+        padding: 5px 7px;
+        border-radius: 6px;
+        line-height: 1.25;
+        font-size: 16px;
+      }
+      .readout {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 6px;
+        padding: 11px 13px 8px;
+      }
+      .readout strong {
+        display: block;
+        font-size: clamp(14px, 1.5vw, 20px);
+        letter-spacing: -0.03em;
+        color: #203748;
+        white-space: nowrap;
+      }
+      .detail {
+        padding: 7px 13px 11px;
+        line-height: 1.7;
+        border-top: 1px solid #eef1f3;
+        min-height: 53px;
+      }
+      .Pass {
+        color: #076c54;
+        background: #dff4ec;
+      }
+      .Outside {
+        color: #9e3d1a;
+        background: #ffeadf;
+      }
+      .Miss {
+        color: #882551;
+        background: #f9deeb;
+      }
+      #bands {
+        margin: 10px 0 2px;
+      }
+      .band {
+        display: grid;
+        grid-template-columns: 185px 1fr 68px;
+        align-items: center;
+        gap: 12px;
+        min-height: 29px;
+        font-size: 12px;
+      }
+      .strip {
+        height: 19px;
+        display: flex;
+        position: relative;
+        gap: 1px;
+        cursor: crosshair;
+        touch-action: none;
+      }
+      .strip i {
+        display: block;
+        flex: 1;
+        min-width: 0;
+        border-radius: 1.5px;
+      }
+      .strip i.Pass {
+        background: #18997b;
+      }
+      .strip i.Outside {
+        background: #ed8652;
+      }
+      .strip i.Miss {
+        background: #a24872;
+      }
+      .strip i.Uniform {
+        background: #372a50;
+      }
+      .strip i.Pending,
+      .strip i.Unsampled {
+        background: #dce5eb;
+      }
+      .strip i.active {
+        outline: 2px solid #182b39;
+        z-index: 1;
+        transform: scaleY(1.25);
+      }
+      .pad {
+        padding: 14px 16px;
+        margin-bottom: 12px;
+      }
+      .legend {
+        color: #516779;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .legend i {
+        margin-right: 4px;
+      }
+      #lower {
+        display: grid;
+        grid-template-columns: 1fr 1.6fr;
+        gap: 12px;
+      }
+      .chart {
+        width: 100%;
+        display: block;
+        cursor: crosshair;
+      }
+      #map {
+        height: 315px;
+        cursor: default;
+      }
+      #errors {
+        height: 311px;
+        touch-action: none;
+      }
+      #spatial {
+        padding: 9px 12px;
+        border-radius: 7px;
+        margin-bottom: 12px;
+        background: #fff0d8;
+        color: #804919;
+        font-size: 13px;
+      }
+      #locs {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+        gap: 12px;
+      }
+      .heat {
+        height: 174px;
+        width: 100%;
+      }
+      #message {
+        font-size: 12px;
+        color: #a04919;
+        margin-top: 5px;
+      }
+      label {
+        cursor: pointer;
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+        font-size: 12px;
+      }
+      input[type="checkbox"] {
+        accent-color: #00796f;
+      }
+      #zoom {
+        position: fixed;
+        inset: 0;
+        background: #10212df7;
+        color: white;
+        z-index: 20;
+        overflow: auto;
+        padding: 18px;
+        border-radius: 12px;
+      }
+      #zoom img {
+        width: 100%;
+        height: calc(100% - 68px);
+        object-fit: contain;
+        cursor: zoom-in;
+        transform-origin: top left;
+      }
+      #zoom img.in {
+        width: 190%;
+        height: auto;
+        max-height: none;
+        cursor: zoom-out;
+      }
+      #zoom button,
+      #zoom a {
+        background: #f5f7f9;
+        color: #172b41;
+        border-radius: 6px;
+        padding: 7px 12px;
+        text-decoration: none;
+      }
+      #zoom .split {
+        position: sticky;
+        top: 0;
+        background: #142635;
+        padding: 12px;
+        z-index: 1;
+      }
+      @media (max-width: 850px) {
+        #lower {
+          grid-template-columns: 1fr;
+        }
+        .band {
+          grid-template-columns: 138px 1fr 55px;
+          gap: 6px;
+        }
+        .readout {
+          padding: 8px;
+        }
+        .readout strong {
+          font-size: 14px;
+        }
+        #transport .line {
+          flex-wrap: wrap;
+        }
+      }
+      @media (max-width: 570px) {
+        #cards {
+          grid-template-columns: 1fr;
+        }
+        .band {
+          grid-template-columns: 88px 1fr 44px;
+          font-size: 10px;
+        }
+        .cardhead {
+          padding: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="choices"></div>
+    <div class="panel" id="transport">
+      <div class="line">
+        <button class="step" id="prev" title="Previous frame (←)" aria-label="Previous frame">◀</button>
+        <button class="step" id="play" title="Play / pause (space)" aria-label="Play">▶</button>
+        <button class="step" id="next" title="Next frame (→)" aria-label="Next frame">▶</button>
+        <select id="speed" aria-label="Playback rate">
+          <option value="1">1 fps</option>
+          <option value="2">2 fps</option>
+          <option selected value="5">5 fps</option>
+          <option value="10">10 fps</option>
+        </select>
+        <input type="range" id="seek" aria-label="Frame scrubber" min="0" max="99" value="0" />
+        <div class="line">
+          <input id="frame" aria-label="Frame index" type="number" min="0" max="99" /><small id="max">/ 99</small
+          ><b id="time"></b>
+        </div>
+        <select id="filter" aria-label="Frame filter">
+          <option value="all">All frames</option>
+          <option value="different">Methods disagree</option>
+          <option value="fail">Any failure</option>
+          <option value="miss">Registration missed</option>
+          <option value="outside">Outside limits</option>
+          <option value="uniform">Original uniform RGB</option>
+          <option value="held">ActLoc hold</option>
+          <option value="pass">All pass</option>
+        </select>
+      </div>
+      <div class="split small" style="margin-top: 7px">
+        <span id="count"></span>
+        <div class="row">
+          <label><input id="project" type="checkbox" />Project map landmarks</label
+          ><span title="Camera coordinates use the shared warehouse world frame">·</span
+          ><span>Click an image to enlarge</span>
+        </div>
+      </div>
+      <div id="message"></div>
+    </div>
+    <div id="spatial" hidden></div>
+    <div id="cards"></div>
+    <div class="panel pad">
+      <div class="split">
+        <h3>Localization by frame</h3>
+        <div class="legend">
+          <span><i class="dot" style="--c: #18997b"></i>Pass</span
+          ><span><i class="dot" style="--c: #ed8652"></i>Outside limits</span
+          ><span><i class="dot" style="--c: #a24872"></i>Miss</span
+          ><span id="uniformLegend"><i class="dot" style="--c: #372a50"></i>Uniform RGB</span
+          ><span><i class="dot" style="--c: #dce5eb"></i>Unscored</span>
+        </div>
+      </div>
+      <div id="bands"></div>
+      <div class="muted">Click or drag along a row to inspect a frame. Rates include every requested query.</div>
+    </div>
+    <div id="lower">
+      <div class="panel pad">
+        <div class="split">
+          <h3>Camera directions</h3>
+          <small>Top view · m</small>
+        </div>
+        <canvas class="chart" id="map"></canvas>
+        <div class="muted">
+          Arrows show the optical axis. Crosses mark estimated centers within view. Gray dots are map landmarks.
+        </div>
+      </div>
+      <div class="panel pad">
+        <div class="split">
+          <h3>Pose errors</h3>
+          <small>Log scale · dashed limit</small>
+        </div>
+        <canvas class="chart" id="errors"></canvas>
+        <div class="muted">Missing poses leave gaps. Click a plot to jump to that frame.</div>
+      </div>
+    </div>
+    <div id="locs"></div>
+    <div id="zoom" hidden>
+      <div class="split">
+        <strong id="zoomTitle"></strong>
+        <div class="row">
+          <button id="zoomPrev">Previous</button><button id="zoomNext">Next</button
+          ><a id="download" download>Save PNG</a><button id="close">Close ✕</button>
+        </div>
+      </div>
+      <img alt="Enlarged camera view" id="large" />
+    </div>
+    <script>
+      const D = __PAYLOAD__,
+        V = D.views,
+        $ = (id) => document.getElementById(id);
+      const escapeHTML = (x) =>
+        String(x)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const max = Math.max(...V.map((v) => v.n)) - 1,
+        poskey = "pivot:" + D.route + ":" + D.dataset;
+      let frame = 0,
+        ids = [],
+        enabled = [],
+        playTimer,
+        expanded = null,
+        indices = [],
+        preloaded = [];
+      const FRONT = (f) => (f === "sift" ? "SIFT" : "SuperPoint"),
+        title = (v) => v.title + (D.both ? " / " + FRONT(v.front) : "");
+      const base = window.parent.location.href.split("?")[0].split("#")[0].replace(/\/?$/, "/");
+      const imageURL = (v, i) => (v.frames[i] ? base + v.frames[i] : "");
+      const store = (k, v) => {
+        try {
+          sessionStorage.setItem(k, JSON.stringify(v));
+        } catch {}
+      };
+      const load = (k, fallback) => {
+        try {
+          return JSON.parse(sessionStorage.getItem(k)) ?? fallback;
+        } catch {
+          return fallback;
+        }
+      };
+      const selkey = poskey + ":sel:" + D.both + ":" + V[0].front;
+      const initial = V.filter(
+        (v) => ["optimized_depthmap", "actloc", "fif_gp_det"].includes(v.method) && (!D.both || v.fixed)
+      );
+      ids = load(
+        selkey,
+        initial.map((v) => v.id)
+      ).filter((k) => V.some((v) => v.id === k));
+      if (!ids.length) ids = [V[0].id];
+      frame = Math.min(max, Math.max(0, load(poskey, 0)));
+      $("seek").max = $("frame").max = max;
+      $("max").textContent = "/ " + max;
+      function fmt(v, unit = "") {
+        if (v == null) return "—";
+        if (unit === "m" && v < 1) return (v * 100).toFixed(2) + " cm";
+        return (v >= 1000 ? v.toFixed(0) : v.toFixed(2)) + (unit === "m" ? " m" : unit);
+      }
+      function state(v, i) {
+        return v.state[i] || "Unsampled";
+      }
+      function pct(v) {
+        return v.total ? ((100 * v.passed) / v.total).toFixed(v.total === 100 ? 0 : 1) + "%" : "—";
+      }
+      function select(k) {
+        stop();
+        if (ids.includes(k)) {
+          if (ids.length > 1) ids = ids.filter((x) => x !== k);
+        } else ids.push(k);
+        store(selkey, ids);
+        build();
+      }
+      function build() {
+        enabled = V.filter((v) => ids.includes(v.id));
+        $("uniformLegend").hidden = !enabled.some((v) => !v.corrected && v.uniform?.length);
+        $("choices").innerHTML = "";
+        V.forEach((v) => {
+          let b = document.createElement("button");
+          b.className = "chip";
+          b.style.setProperty("--c", v.color);
+          b.setAttribute("aria-pressed", ids.includes(v.id));
+          b.innerHTML = '<i class="dot"></i>' + escapeHTML(title(v));
+          b.onclick = () => select(v.id);
+          $("choices").appendChild(b);
+        });
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.innerText = enabled.length === V.length ? "Reset selection" : "Select all";
+        b.onclick = () => {
+          stop();
+          ids = (enabled.length === V.length && initial.length ? initial : V).map((v) => v.id);
+          store(selkey, ids);
+          build();
+        };
+        $("choices").appendChild(b);
+        $("cards").replaceChildren();
+        $("bands").replaceChildren();
+        $("locs").replaceChildren();
+        enabled.forEach((v, j) => {
+          const card = document.createElement("section");
+          card.className = "tile";
+          card.style.setProperty("--c", v.color);
+          card.innerHTML =
+            '<div class="split cardhead"><div class="line"><i class="dot"></i><b>' +
+            escapeHTML(v.title) +
+            "</b><small>" +
+            FRONT(v.front) +
+            '</small></div><span class="tag" id="badge' +
+            j +
+            '"></span></div><div class="visual" role="button" tabindex="0" aria-label="Expand frame"><span class="blank"></span><img alt="Warehouse query" hidden><canvas width="640" height="480"></canvas><span class="expand">⤢</span></div><div class="readout"><div><small>Translation</small><strong class="te"></strong></div><div><small>Rotation</small><strong class="re"></strong></div><div><small>Route pass</small><strong>' +
+            pct(v) +
+            '</strong></div></div><div class="detail muted"></div>';
+          $("cards").appendChild(card);
+          v.card = card;
+          const visual = card.querySelector(".visual");
+          visual.onclick = () => enlarge(v);
+          visual.onkeydown = (e) => {
+            if (e.key === "Enter") enlarge(v);
+          };
+          const img = card.querySelector("img");
+          img.onerror = () => {
+            img.hidden = true;
+            card.querySelector(".blank").textContent = "Frame unavailable";
+          };
+          const band = document.createElement("div");
+          band.className = "band";
+          band.innerHTML =
+            '<b style="color:' +
+            v.color +
+            '">' +
+            escapeHTML(title(v)) +
+            '</b><div class="strip"></div><b style="text-align:right">' +
+            v.passed +
+            " / " +
+            v.total +
+            "</b>";
+          let strip = band.querySelector(".strip");
+          for (let i = 0; i <= max; i++) {
+            let dot = document.createElement("i");
+            dot.className = state(v, i);
+            dot.title = "Frame " + i + " · " + state(v, i);
+            if (v.uniform?.includes(i)) {
+              dot.title += " · Original uniform RGB";
+              if (!v.corrected) dot.className = "Uniform";
+            }
+            strip.appendChild(dot);
+          }
+          v.strip = strip;
+          bindSeek(strip);
+          $("bands").appendChild(band);
+          if (v.grid) {
+            let heat = document.createElement("div");
+            heat.className = "panel pad";
+            heat.innerHTML =
+              '<div class="split"><h3>' +
+              escapeHTML(title(v)) +
+              ' · LocMap</h3><small>6 × 18 views</small></div><canvas class="heat"></canvas><div class="muted">Yaw runs from −180° to 160° in 20° steps. Brighter cells indicate a higher predicted probability. The outlined cell is the selected view.</div>';
+            $("locs").appendChild(heat);
+            v.heat = heat.querySelector("canvas");
+          }
+        });
+        resize();
+        filterFrames(true);
+        draw();
+      }
+      function filterFrames(jump) {
+        indices = [];
+        for (let i = 0; i <= max; i++) {
+          let states = enabled.map((v) => state(v, i)),
+            s = states.filter((x) => !["Pending", "Unsampled"].includes(x)),
+            fail = s.some((x) => x !== "Pass");
+          if (
+            {
+              all: true,
+              different: fail && s.includes("Pass"),
+              fail,
+              miss: s.includes("Miss"),
+              outside: s.includes("Outside"),
+              uniform: enabled.some((v) => v.uniform?.includes(i)),
+              held: enabled.some((v) => v.counts?.[i] === 0),
+              pass: states.every((x) => x === "Pass"),
+            }[$("filter").value]
+          )
+            indices.push(i);
+        }
+        $("count").textContent = indices.length + " of " + (max + 1) + " frames · ← / → step · Space plays";
+        $("message").textContent = indices.length
+          ? ""
+          : "No frames match this filter. Change the filter or methods.";
+        for (const k of ["prev", "next", "play"]) $(k).disabled = !indices.length;
+        if (jump && indices.length && !indices.includes(frame)) setFrame(indices[0]);
+      }
+      function setFrame(i) {
+        frame = Math.min(max, Math.max(0, Math.round(i)));
+        store(poskey, frame);
+        draw();
+      }
+      function step(dir) {
+        if (indices.length)
+          setFrame(
+            dir === 1
+              ? indices.find((i) => i > frame) ?? indices[0]
+              : [...indices].reverse().find((i) => i < frame) ?? indices.at(-1)
+          );
+      }
+      function stop() {
+        clearInterval(playTimer);
+        playTimer = null;
+        $("play").textContent = "▶";
+        $("play").setAttribute("aria-label", "Play");
+      }
+      function play() {
+        if (playTimer) return stop();
+        if (!indices.length) return;
+        $("play").textContent = "Ⅱ";
+        $("play").setAttribute("aria-label", "Pause");
+        playTimer = setInterval(() => step(1), 1000 / Number($("speed").value));
+      }
+      function clickStep(dir) {
+        stop();
+        step(dir);
+      }
+      $("play").onclick = play;
+      $("prev").onclick = $("zoomPrev").onclick = () => clickStep(-1);
+      $("next").onclick = $("zoomNext").onclick = () => clickStep(1);
+      $("speed").onchange = () => {
+        if (playTimer) {
+          stop();
+          play();
+        }
+      };
+      $("filter").onchange = () => {
+        stop();
+        filterFrames(true);
+      };
+      $("seek").oninput = (e) => {
+        stop();
+        setFrame(+e.target.value);
+      };
+      $("frame").onchange = (e) => {
+        stop();
+        setFrame(+e.target.value);
+      };
+      $("project").onchange = () => draw();
+      function bindSeek(el, pad = 0) {
+        let f = (e) => {
+          stop();
+          let r = el.getBoundingClientRect();
+          setFrame(((e.clientX - r.left - pad) / (r.width - pad - (pad ? 14 : 0))) * max);
+        };
+        el.onpointerdown = (e) => {
+          el.setPointerCapture(e.pointerId);
+          f(e);
+        };
+        el.onpointermove = (e) => {
+          if (el.hasPointerCapture(e.pointerId)) f(e);
+        };
+      }
+      bindSeek($("errors"), 52);
+      document.onkeydown = (e) => {
+        if (["INPUT", "SELECT"].includes(e.target.tagName)) return;
+        if (e.key === "ArrowRight") clickStep(1);
+        else if (e.key === "ArrowLeft") clickStep(-1);
+        else if (e.key === " " && !expanded) play();
+        else if (e.key === "Escape") closeZoom();
+        else return;
+        e.preventDefault();
+      };
+      function enlarge(v) {
+        if (!imageURL(v, frame)) return;
+        stop();
+        expanded = v;
+        $("zoom").hidden = false;
+        $("zoom").style.top = Math.max(0, -window.frameElement.getBoundingClientRect().top) + "px";
+        $("zoom").style.bottom = "auto";
+        $("zoom").style.height =
+          Math.min(
+            900,
+            window.parent.innerHeight - Math.max(0, window.frameElement.getBoundingClientRect().top) - 16
+          ) + "px";
+        updateZoom();
+      }
+      function closeZoom() {
+        $("zoom").hidden = true;
+        $("large").className = "";
+        expanded = null;
+      }
+      function updateZoom() {
+        if (!expanded) return;
+        let src = imageURL(expanded, frame);
+        $("zoomTitle").textContent = title(expanded) + " · Frame " + frame + " · " + state(expanded, frame);
+        $("large").src = src;
+        $("large").hidden = !src;
+        $("download").href = src;
+        $("download").download = expanded.method + "_" + frame + ".png";
+      }
+      $("close").onclick = closeZoom;
+      $("large").onclick = () => $("large").classList.toggle("in");
+      const xyz = (p) => p.map((r) => r[3]),
+        dist = (a, b) => Math.hypot(...a.map((x, j) => x - b[j]));
+      function draw() {
+        $("seek").value = $("frame").value = frame;
+        $("time").textContent = (enabled[0].times[frame] ?? 0).toFixed(1) + " s";
+        let centers = [];
+        preloaded = [];
+        enabled.forEach((v, j) => {
+          let src = imageURL(v, frame),
+            c = v.card,
+            img = c.querySelector("img"),
+            p = v.pose[frame],
+            badge = $("badge" + j);
+          img.hidden = !src;
+          if (src && img.src !== src) img.src = src;
+          c.querySelector(".blank").textContent = src
+            ? ""
+            : v.ready
+            ? "No PNG saved for this sample"
+            : "Capture pending · showing the planned pose";
+          let stateText = state(v, frame);
+          badge.className = "tag " + stateText;
+          badge.textContent = stateText === "Outside" ? "Outside limits" : stateText;
+          c.querySelector(".te").textContent = fmt(v.errors[frame]?.[0], "m");
+          c.querySelector(".re").textContent = fmt(v.errors[frame]?.[1], "°");
+          const ctx = c.querySelector("canvas").getContext("2d");
+          ctx.clearRect(0, 0, 640, 480);
+          if (!p) c.querySelector(".detail").textContent = "No pose at this sample";
+          if (p) {
+            let xyz0 = xyz(p);
+            centers.push(xyz0);
+            let yaw = (Math.atan2(p[1][2], p[0][2]) * 180) / Math.PI,
+              pitch = (Math.asin(Math.max(-1, Math.min(1, p[2][2]))) * 180) / Math.PI;
+            let detail =
+              "XYZ " +
+              xyz0.map((x) => x.toFixed(2)).join(", ") +
+              " m · Yaw " +
+              yaw.toFixed(1) +
+              "° · Pitch " +
+              pitch.toFixed(1) +
+              "°";
+            let extra = [];
+            if (v.uniform?.includes(frame)) {
+              if (!v.corrected) {
+                badge.textContent = "Uniform RGB";
+                badge.className = "tag Miss";
+                extra.push("Renderer failure · original frame");
+              } else extra.push(src || v.ready ? "Recaptured at the original pose" : "Recapture pending");
+            }
+            if (v.support?.[frame]) {
+              let [k, m, n] = v.support[frame];
+              extra.push(n + " inliers / " + m + " matches · " + k + " keypoints");
+            }
+            if (v.counts) {
+              let [r, q] = v.cells[frame],
+                n = v.counts[frame];
+              extra.push(
+                n === 0 ? "Held view · empty crop" : n + " crop points · p = " + v.grid[frame][r][q].toFixed(3)
+              );
+            }
+            if (!v.fixed) extra.push("Independent path" + (v.front === "superpoint" ? " · SIFT plan" : ""));
+            if ($("project").checked && src) {
+              let count = 0;
+              ctx.fillStyle = "#ffda61";
+              ctx.strokeStyle = "#49350d";
+              ctx.lineWidth = 1;
+              for (const a of D.points[v.front]) {
+                let x = a[0] - xyz0[0],
+                  y = a[1] - xyz0[1],
+                  z = a[2] - xyz0[2],
+                  camera = (i) => p[0][i] * x + p[1][i] * y + p[2][i] * z,
+                  depth = camera(2);
+                if (depth < 0.01) continue;
+                let u = 320 + (320 * camera(0)) / depth,
+                  w = 240 + (320 * camera(1)) / depth;
+                if (u >= 0 && u < 640 && w >= 0 && w < 480) {
+                  ctx.beginPath();
+                  ctx.arc(u, w, 2.6, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.stroke();
+                  count++;
+                }
+              }
+              extra.push(count + " projections · occlusion unchecked");
+            }
+            c.querySelector(".detail").textContent = detail + (extra.length ? "  •  " + extra.join(" · ") : "");
+          }
+          v.strip.querySelector(".active")?.classList.remove("active");
+          v.strip.children[frame]?.classList.add("active");
+          if (v.grid) drawHeat(v);
+          for (let k = 1; k <= 2; k++) {
+            const u = imageURL(v, (frame + k) % (max + 1));
+            if (u) {
+              const next = new Image();
+              next.src = u;
+              preloaded.push(next);
+            }
+          }
+        });
+        let gap = Math.max(0, ...centers.flatMap((a) => centers.map((b) => dist(a, b))));
+        const independent = enabled.some((v) => !v.fixed);
+        $("spatial").hidden = !independent;
+        const aligned = enabled.every((v) => v.times[frame] === enabled[0].times[frame]);
+        $("spatial").textContent =
+          (aligned ? "Aligned by sample time" : "Different timestamps · aligned by index") +
+          " · independent FIF path. Current maximum camera-center separation " +
+          gap.toFixed(2) +
+          " m. Compare route outcomes separately from fixed-center pointing.";
+        updateZoom();
+        drawMap();
+        drawErrors();
+      }
+      function canvas(el) {
+        let { width: w, height: h } = el.getBoundingClientRect(),
+          dpr = window.devicePixelRatio || 1;
+        el.width = Math.ceil(w * dpr);
+        el.height = Math.ceil(h * dpr);
+        let ctx = el.getContext("2d");
+        ctx.scale(dpr, dpr);
+        ctx.font = "11px system-ui";
+        ctx.fillStyle = "#5d7283";
+        ctx.strokeStyle = "#dbe3e9";
+        return [ctx, w, h];
+      }
+      function line(c, x, y, u, v) {
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(u, v);
+        c.stroke();
+      }
+      function drawMap() {
+        let [c, w, h] = canvas($("map"));
+        let pts = enabled.flatMap((v) => v.pose.map(xyz)),
+          xs = pts.map((p) => p[0]),
+          ys = pts.map((p) => p[1]);
+        const mid = (a) => (Math.min(...a) + Math.max(...a)) / 2,
+          span = (a) => Math.max(...a) - Math.min(...a);
+        const s = Math.min((w - 42) / (span(xs) + 8), (h - 35) / (span(ys) + 8)),
+          mx = mid(xs),
+          my = mid(ys);
+        let X = (x) => w / 2 + s * (x - mx),
+          Y = (y) => h / 2 - s * (y - my);
+        for (let i = -120; i <= 120; i += 5) {
+          if (X(i) > 12 && X(i) < w - 13) {
+            line(c, X(i), 10, X(i), h - 14);
+            c.fillText(i.toString(), X(i) - 6, h - 2);
+          }
+          if (Y(i) > 16 && Y(i) < h - 17) {
+            line(c, 20, Y(i), w - 10, Y(i));
+            c.fillText(i.toString(), 0, Y(i) + 4);
+          }
+        }
+        c.fillStyle = "#99aebe75";
+        for (const [x, y] of D.points[enabled[0].front]) c.fillRect(X(x), Y(y), 1.65, 1.65);
+        enabled.forEach((v, j) => {
+          c.strokeStyle = v.color;
+          c.lineWidth = 1.8;
+          c.beginPath();
+          v.pose.forEach((p, i) => {
+            let x = X(p[0][3]),
+              y = Y(p[1][3]);
+            i ? c.lineTo(x, y) : c.moveTo(x, y);
+          });
+          c.stroke();
+          let p = v.pose[frame];
+          if (!p) return;
+          let x = X(p[0][3]),
+            y = Y(p[1][3]),
+            a = Math.atan2(-p[1][2], p[0][2]);
+          c.save();
+          c.translate(x, y);
+          c.rotate(a);
+          c.fillStyle = v.color + "22";
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.arc(0, 0, 37, -Math.PI / 4, Math.PI / 4);
+          c.closePath();
+          c.fill();
+          c.strokeStyle = v.color;
+          c.lineWidth = 2.5;
+          let length = 30 + 5 * j;
+          line(c, 0, 0, length, 0);
+          line(c, length - 6, -4, length, 0);
+          line(c, length - 6, 4, length, 0);
+          c.fillStyle = v.color;
+          c.beginPath();
+          c.arc(0, 0, 4, 0, 2 * Math.PI);
+          c.fill();
+          c.restore();
+          let e = v.estimated[frame];
+          if (e && e[0] != null) {
+            let u = X(e[0]),
+              b = Y(e[1]);
+            line(c, u - 4, b - 4, u + 4, b + 4);
+            line(c, u - 4, b + 4, u + 4, b - 4);
+          }
+        });
+      }
+      function drawErrors() {
+        let [c, w, h] = canvas($("errors")),
+          left = 52,
+          right = w - 14,
+          X = (i) => left + ((right - left) * i) / Math.max(max, 1);
+        for (let k = 0; k < 2; k++) {
+          let t = 23 + (k * h) / 2,
+            b = ((k + 1) * h) / 2 - 21,
+            lo = k ? -2 : -3,
+            vals = enabled.flatMap((v) => v.errors.map((r) => r[k] || 0));
+          let hi = Math.max(1, Math.ceil(Math.log10(Math.max(D.limit[k], ...vals))));
+          let Y = (v) => b - (b - t) * Math.max(0, (Math.log10(Math.max(v, 10 ** lo)) - lo) / (hi - lo));
+          c.fillStyle = "#52697b";
+          c.fillText(k ? "Rotation · °" : "Translation · m", left, t - 8);
+          c.textAlign = "right";
+          for (let e = lo; e <= hi; e += hi - lo > 5 ? 2 : 1) {
+            let y = Y(10 ** e);
+            c.strokeStyle = "#e5ebef";
+            line(c, left, y, right, y);
+            c.fillText(e > 3 ? "1e" + e : parseFloat((10 ** e).toPrecision(1)).toString(), left - 6, y + 3);
+          }
+          c.textAlign = "left";
+          c.strokeStyle = "#a96a34";
+          c.setLineDash([5, 4]);
+          line(c, left, Y(D.limit[k]), right, Y(D.limit[k]));
+          c.setLineDash([]);
+          enabled.forEach((v) => {
+            c.strokeStyle = v.color;
+            c.lineWidth = 1.8;
+            c.setLineDash(D.both && v.front === "sift" ? [5, 4] : []);
+            c.beginPath();
+            let pen = false;
+            v.errors.forEach((r, i) => {
+              if (r[k] == null) {
+                pen = false;
+                return;
+              }
+              if (pen) c.lineTo(X(i), Y(r[k]));
+              else c.moveTo(X(i), Y(r[k]));
+              pen = true;
+            });
+            c.stroke();
+            c.setLineDash([]);
+            c.fillStyle = v.color;
+            v.errors.forEach((r, i) => {
+              if (r[k] != null) {
+                c.beginPath();
+                c.arc(X(i), Y(r[k]), i === frame ? 4 : 1.45, 0, Math.PI * 2);
+                c.fill();
+              }
+            });
+          });
+          c.lineWidth = 1;
+          c.strokeStyle = "#193544";
+          line(c, X(frame), t, X(frame), b);
+          c.fillStyle = "#687f92";
+          for (let i = 0; i < 6; i++) {
+            let id = Math.round((i * max) / 5);
+            c.fillText(id.toString(), X(id) - 5, b + 15);
+          }
+        }
+      }
+      function drawHeat(v) {
+        let [c, w, h] = canvas(v.heat),
+          z = v.grid[frame],
+          cell = v.cells[frame];
+        if (!z || !v.counts[frame]) {
+          c.fillText("No prediction · held direction", 18, 55);
+          return;
+        }
+        let dx = (w - 39) / 18,
+          dy = (h - 32) / 6;
+        for (let i = 0; i < 6; i++)
+          for (let j = 0; j < 18; j++) {
+            const x = 34 + j * dx,
+              y = 12 + i * dy,
+              p = z[i][j],
+              t = Math.sqrt(Math.max(0, p));
+            c.fillStyle =
+              "rgb(" +
+              [Math.round(26 + 96 * t), Math.round(40 + 189 * t), Math.round(62 + 128 * t)].join(",") +
+              ")";
+            c.fillRect(x, y, dx - 1, dy - 1);
+            if (i === cell[0] && j === cell[1]) {
+              c.lineWidth = 2.5;
+              c.strokeStyle = "#ffb343";
+              c.strokeRect(x + 1, y + 1, dx - 3, dy - 3);
+            }
+            c.fillStyle = "#5c7386";
+            if (j === 0) c.fillText((3 - i) * 20 + "°", 0, y + dy * 0.65);
+            if (i === 5 && j % 3 === 0) c.fillText((j - 9) * 20 + "°", x, h - 3);
+          }
+        v.heat.onmousemove = (e) => {
+          let i = Math.floor((e.offsetY - 12) / dy),
+            j = Math.floor((e.offsetX - 34) / dx);
+          v.heat.title =
+            z[i]?.[j] != null
+              ? "Yaw " + (j - 9) * 20 + "°, pitch " + (3 - i) * 20 + "°, p = " + z[i][j].toFixed(3)
+              : "";
+        };
+      }
+      function resize() {
+        const n = enabled.length,
+          cols =
+            n === 1
+              ? 1
+              : n === 2
+              ? 2
+              : n === 4 && innerWidth < 1470
+              ? 2
+              : Math.min(n, Math.max(2, Math.floor(innerWidth / 350)));
+        $("cards").style.setProperty("--cols", cols);
+        $("cards").style.maxWidth = n === 1 ? "720px" : "none";
+      }
+      function fit() {
+        if (window.frameElement) window.frameElement.style.height = document.body.scrollHeight + 10 + "px";
+      }
+      new ResizeObserver(() => fit()).observe(document.body);
+      window.addEventListener("resize", () => {
+        resize();
+        draw();
+        fit();
+      });
+      build();
+      fit();
+    </script>
+  </body>
+</html>

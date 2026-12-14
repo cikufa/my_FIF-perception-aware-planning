@@ -9,11 +9,15 @@ import traceback
 
 from jobs import check_plan, claim, jobs, key, validate_capture, HERE
 
-root, port = Path(sys.argv[1]).resolve(), int(sys.argv[2])
-os.environ["UNREALCV_PORT"] = str(port)
 binary = Path(os.environ["FIF_PY3"]) / "bin/python"
 repo = Path(os.environ["FIF_REPO"])
 renderer = None
+
+
+def configure(directory, number):
+    global root, port
+    root, port = directory, number
+    os.environ["UNREALCV_PORT"] = str(port)
 
 
 def stop():
@@ -45,8 +49,9 @@ def start():
                timeout=100, check=True)
 
 
-def capture(folder):
-    poses, _ = check_plan(folder)
+def capture(folder, poses=None):
+    if poses is None:
+        poses, _ = check_plan(folder)
     start()
     incoming = folder / ("frames-" + str(time.time_ns()))
     with (root / "logs" / (key(folder) + ".render.log")).open("ab") as log:
@@ -99,6 +104,7 @@ def main():
 
 
 if __name__ == "__main__":
+    configure(Path(sys.argv[1]).resolve(), int(sys.argv[2]))
     try:
         main()
     finally:

@@ -1,5 +1,7 @@
 # PIVOT/FIF warehouse reproduction
 
+Open the [localization viewer](viewer/README.md) to compare PIVOT, ActLoc and FIF side by side. See the [seven-route experiment](actloc/matrix/README.md) for the protocol and saved results.
+
 The [ActLoc baseline](actloc/README.md) runs the released checkpoint on PIVOT's fixed camera path and compares both methods with the same renderer and COLMAP reference. See the [paired pilot and limitations](actloc/VALIDATION.md).
 
 Pitch extension: see [POLYNOMIAL_PITCH.md](POLYNOMIAL_PITCH.md) for the `poly-yaw-pitch` branch, model, inputs/outputs and run commands.

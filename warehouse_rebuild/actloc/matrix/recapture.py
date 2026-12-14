@@ -1,0 +1,79 @@
+"""UnrealCV client in the warehouse environment. Only image quality controls retries."""
+
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+import numpy as np
+from PIL import Image
+import unrealcv
+
+
+def move(client, pose):
+    requested = np.r_[pose[:3] * 100.0, [round(float(v), 2) for v in pose[3:]]]
+    text = " ".join("%.6f" % v for v in requested)
+    if client.request("vset /camera/0/pose " + text) not in ("ok", b"ok"):
+        raise RuntimeError("Camera command rejected")
+    time.sleep(2.0)
+    actual = np.array(client.request("vget /camera/0/pose").split(), dtype=float)
+    np.testing.assert_allclose(actual[:3], requested[:3], atol=0.1, rtol=0)
+    np.testing.assert_allclose((actual[3:] - requested[3:] + 180) % 360 - 180, 0, atol=0.01, rtol=0)
+    return actual
+
+
+def main(dest, meta):
+    client = unrealcv.Client(("127.0.0.1", int(os.environ["UNREALCV_PORT"])))
+    client.connect()
+    if not client.isconnected():
+        raise RuntimeError("UnrealCV unavailable")
+    try:
+        np.testing.assert_allclose(
+            float(client.request("vget /camera/0/horizontal_fieldofview")), 90.0, atol=0.01, rtol=0
+        )
+        poses = np.loadtxt(str(dest / "stamped_Twc_ue.txt"))
+        ids = json.loads(meta.read_text())["uniform"]
+        # Shuffle to break up successive identical scene transitions.
+        for i in np.random.RandomState(42).permutation(ids):
+            name = "%05d.png" % i
+            target = dest / "pending/images" / name
+            if target.exists():
+                continue
+            for attempt in range(4):
+                if attempt:
+                    # Revisit a fixed mapping view, then restore the original query.
+                    move(client, np.array([-9.81652, -52.99706, 3.89975, -2.795, -1.079, 0.0]))
+                    client.request("vget /camera/0/lit png")
+                    client.request("vget /camera/0/depth npy")
+                actual = move(client, poses[i, 1:])
+                png = client.request("vget /camera/0/lit png")
+                with Image.open(BytesIO(png)) as image:
+                    if image.size != (640, 480):
+                        raise ValueError("Invalid size")
+                    bad = all(lo == hi for lo, hi in image.convert("RGB").getextrema())
+                print(
+                    time.ctime(),
+                    name,
+                    "attempt",
+                    attempt + 1,
+                    "uniform",
+                    bad,
+                    "pose",
+                    actual,
+                    flush=True,
+                )
+                if not bad:
+                    tmp = target.with_suffix(".tmp")
+                    tmp.write_bytes(png)
+                    tmp.replace(target)
+                    break
+            else:
+                raise RuntimeError("Uniform after reset, restart renderer at " + name)
+    finally:
+        client.disconnect()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

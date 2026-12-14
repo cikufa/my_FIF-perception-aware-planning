@@ -11,9 +11,6 @@ import numpy as np
 
 from jobs import claim, jobs, key, check_plan, validate_capture, compare, HERE, FEATURES
 
-root, feature = Path(sys.argv[1]).resolve(), sys.argv[2]
-if feature not in FEATURES:
-    raise ValueError(feature)
 localizers = {}
 
 
@@ -28,7 +25,7 @@ def sift(folder, poses):
     env = dict(os.environ, PATH=str(HERE / "bin") + ":" + os.environ["PATH"], PYTHONPATH="")
     binary = Path(os.environ["FIF_PY3"]) / "bin/python"
     images = render / "images"
-    with (root / "logs" / (key(folder) + ".sift.log")).open("ab") as log:
+    with (run.parent / "logs" / (key(folder) + ".sift.log")).open("ab") as log:
         def command(*args):
             sp.run([binary, *args], env=env, check=True, stdout=log, stderr=sp.STDOUT, timeout=14400)
         if not (model / "images.bin").exists():
@@ -89,4 +86,7 @@ def main():
 
 
 if __name__ == "__main__":
+    root, feature = Path(sys.argv[1]).resolve(), sys.argv[2]
+    if feature not in FEATURES:
+        raise ValueError(feature)
     main()

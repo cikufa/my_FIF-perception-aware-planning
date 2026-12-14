@@ -49,3 +49,22 @@ bash "$tools/worker.sh" "$root" report
 ## Archived results
 
 The [results directory](results/) is a checkpoint. Use [status.json](results/status.json) for its coverage and the run directory on the VM for live progress. The [audit](audit.py) recomputes errors from the saved ground truth and Unreal estimate lists. Run it with the isolated Python environment and the same root, using `--partial` for a checkpoint. The [audit ledger](results/audit.csv) includes counts of estimates outside the planning threshold and distinct image hashes. The [localization archive](results/localizations.npz) stores per-batch 3×4 camera-to-world estimates with NaNs for missed poses, the ground truth in COLMAP order (qw, qx, qy, qz, tx, ty, tz), and SuperPoint support counts (keypoints, distinct correspondences, inliers).
+
+## Image inspection and recapture
+
+Use the [Streamlit viewer](../../viewer/README.md) for synchronized images, per-sample estimates, thresholds, 3D geometry and paired results. This run exposed a renderer failure that the pose and intrinsics checks cannot detect. The software renderer sometimes returned solid black RGB after the normal two-second settling delay and one same-pose retry. At one fixed camera pose we observed valid, black and valid images in three consecutive requests. Only RGB quality determines recapture eligibility. We preserve the original run, including all failures, and report a second version with exactly the same number of requested queries.
+
+The optional FIF supplement evaluates both archived [GP-D plans](../../PITCH_VALIDATION.md) at the original 100 timestamps on Mid / R1. Both optimizations reached the iteration cap. Their xyz coordinates differ from the main plans. The two localizers use the same captured images for a given GP-D variant. The SuperPoint condition re-evaluates a trajectory planned on the original SIFT field. It does not rebuild that field. FIF is kept outside the 112-batch matrix and its pooled totals.
+
+To reproduce this supplement and the recapture pass on the VM, run the FIF worker first or start it while the main experiment is running. The supplement requires the archived pitch-validation run referenced by `$FIF_ASSETS/pitch-validation-run-path.txt`. Wait until the FIF plans are staged under `$root/fif` before starting the optional recovery queue. The capture clients require private UnrealCV ports and the same camera calibration. The experiment can also run without the supplement.
+
+```bash
+bash "$tools/worker.sh" "$root" fif 9016
+bash "$tools/start.sh" "$root" 'recover scan' 'recover capture 9017' 'recover capture 9018' 'rescore'
+# After both ledgers finish, independently audit and summarize all scores
+bash "$tools/worker.sh" "$root" finalize
+```
+
+The scanner decodes every requested RGB image and flags a frame only when all three channels have zero range. It never sees a registration score. The recapture clients revisit only those frames, check the camera readback, take the first nonuniform image and retain completed frames between retries. A reset can revisit a reference pose before restoring the query. Normal and replacement captures both use software OpenGL 4.3, 640×480 PNGs and a 90° horizontal field of view. The primary experiment started on the VM desktop and switched to a private Xorg display with the dummy video driver after the desktop display server stalled. The reference probes must pass on every renderer launch.
+
+The recovery directory links unchanged images and estimates. SuperPoint evaluates missing entries in the estimate cache. SIFT runs a separate query-to-reference registration for replacement images only. A subset ledger maps those names back to the original sample indices. The final audit checks the hashes of changed frames, verifies identical camera lists and calibration, remeasures errors from the independent pose ledgers, checks every unchanged score, and fails if any replacement remains uniform. Results in `$root/report` describe the original run. The corrected results and provenance are in `$root/recovery/report`. Both include missing poses in the denominator.

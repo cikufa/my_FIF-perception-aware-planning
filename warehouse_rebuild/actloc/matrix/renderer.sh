@@ -17,6 +17,6 @@ if [[ ! -e Engine ]]; then
 fi
 sed "s/^Port=.*/Port=$port/" "$FIF_ASSETS/unrealcv.shipped.ini" > IsaacSimProject/Binaries/Linux/unrealcv.ini
 export DISPLAY="${DISPLAY:-:0}" XAUTHORITY="${XAUTHORITY:-/run/user/$(id -u)/gdm/Xauthority}"
-export LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.3 MESA_GLSL_VERSION_OVERRIDE=430 LP_NUM_THREADS=3
+export LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.3 MESA_GLSL_VERSION_OVERRIDE=430 LP_NUM_THREADS="${RENDER_THREADS:-3}"
 ulimit -c 0
 exec ./IsaacSimProject/Binaries/Linux/IsaacSimProject IsaacSimProject -WINDOWED -opengl4 -stdout -FullStdOutLogOutput
