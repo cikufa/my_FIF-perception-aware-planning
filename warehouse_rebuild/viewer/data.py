@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from zipfile import ZipFile
 
 import numpy as np
 import pandas as pd
@@ -104,6 +105,14 @@ class View:
     @property
     def frames(self):
         return self.folder / "rendering/images"
+
+    @property
+    def preview_file(self):
+        return ARCHIVE / "results/previews" / (self.route + ".zip")
+
+    @property
+    def preview(self):
+        return self.archived and self.preview_file.is_file()
 
     @property
     def ready(self):
@@ -256,8 +265,33 @@ def summary(v, limit):
     )
 
 
+def register_previews(v, indices):
+    """Extract just this series from a route pack. Use the original frame on marked misses."""
+    prefix = v.key.replace("superpoint_", "sift_", 1) if v.source == "GP-D" else v.key
+    updated = v.preview_file.stat().st_mtime_ns
+    folder = hashlib.sha256(f"{prefix}:{v.corrected}:{updated}".encode()).hexdigest()[:24]
+    target = HERE / "static" / folder
+    target.mkdir(exist_ok=True, parents=True)
+    original = set(uniform_samples(v) or []) if not v.corrected else set()
+    names = {}
+    with ZipFile(v.preview_file) as pack:
+        for i in indices:
+            name = f"{i:05d}.webp"
+            file = target / name
+            if not file.exists():
+                source = "uniform.webp" if i in original else prefix + "/" + name
+                contents = pack.read(source)
+                with tempfile.NamedTemporaryFile(dir=target, delete=False) as tmp:
+                    tmp.write(contents)
+                os.replace(tmp.name, file)
+            names[int(i)] = f"app/static/{folder}/{name}"
+    return names
+
+
 def register_images(v, indices):
     """Expose only the selected run's named query PNGs to Streamlit's loopback server."""
+    if v.preview:
+        return register_previews(v, indices)
     if not v.frames.is_dir():
         return {}
     path = v.frames.resolve()

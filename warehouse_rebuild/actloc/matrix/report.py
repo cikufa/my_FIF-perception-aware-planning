@@ -70,7 +70,11 @@ def report(root, out, plans):
         errors = np.array([row[1:3] for row in compare.rows(folder / "pose_errors.txt")], float)
         if errors.shape != (100, 2) or any(scores[k] != v for k, v in compare.metrics(errors).items()):
             raise ValueError("Metrics changed " + key(folder))
-        with np.load(folder.parent / "actloc/locmaps.npz") as data:
+        locmaps = folder.parent / "actloc/locmaps.npz"
+        if not locmaps.exists() and (root / "quality").is_dir():
+            # A different method may finish recovery before ActLoc has been scanned.
+            locmaps = root.parent / locmaps.relative_to(root)
+        with np.load(locmaps) as data:
             counts = data["counts"]
         for i, (te, re) in enumerate(errors):
             queries.append(dict(features=f, dataset=dataset, route=route, method=folder.name, sample=i,
@@ -112,7 +116,8 @@ if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
     output = root / "report"
     output.mkdir(exist_ok=True)
-    plans = planning(root, output)
+    # Recovery shares all plans with the original experiment.
+    plans = planning(root.parent if (root / "quality").is_dir() else root, output)
     previous = None
     while True:
         state = tuple((p / f).exists() for p in jobs(root) for f in ("rendering", "checked.json"))

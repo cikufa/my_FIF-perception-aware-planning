@@ -58,7 +58,7 @@ if not views:
     st.stop()
 main = [v for v in views if v.source == "Matrix"]
 scored = [v for v in main if v.ready]
-rendered = [v for v in main if v.frames.is_dir()]
+rendered = [v for v in main if v.frames.is_dir() or v.preview]
 
 with st.sidebar:
     st.markdown(
@@ -155,6 +155,10 @@ def layout(fig, height=340):
 
 def frame_page():
     raw = [d.view_data(v, limit) for v in group]
+    if any(v.preview for v in group):
+        st.caption(
+            "Showing 320 × 240 archive previews. All scores use the original 640 × 480 resolution."
+        )
     if not any(v["frames"] for v in raw):
         st.info(
             "This archive includes pose data and scores. Set PIVOT_MATRIX to the run directory for full-resolution frames."
@@ -624,7 +628,9 @@ def status():
     all_rows = []
     for v in views:
         n = len(list(v.frames.glob("*.png"))) if v.frames.exists() else 0
-        if not n:
+        if v.preview:
+            n = len(d.query_data(v)[0])
+        elif not n:
             n = max(
                 [len(list(folder.glob("*.png"))) for folder in v.folder.glob("frames-*/images")] + [0]
             )
@@ -636,7 +642,7 @@ def status():
                 Map=v.dataset,
                 Route=v.route,
                 Method=v.label,
-                Source=v.source,
+                Source=v.source + (" · Preview" if v.preview else ""),
                 Frames=n,
                 Status=phase,
                 Original_uniform=len(bad) if bad is not None else None,
@@ -646,7 +652,7 @@ def status():
     result = pd.DataFrame(all_rows)
     a, b, c = st.columns(3)
     a.metric("Matrix plans", len(main))
-    b.metric("Rendered batches", len(rendered))
+    b.metric("Batches with images", len(rendered))
     c.metric("Validated batches", len(scored))
     st.subheader("Batch ledger")
     st.caption(

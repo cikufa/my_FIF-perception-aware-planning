@@ -12,7 +12,7 @@ The server listens on loopback only. A browser on another computer can use a loc
 ## What to look at first
 
 1. Start on **Mid / R1 / SuperPoint**. The colored buttons toggle individual PIVOT, ActLoc and FIF variants. Choose **Compare both** in the sidebar to put SIFT and SuperPoint on screen together. Set the threshold before interpreting the counts.
-2. In **Frame inspector**, select **Methods disagree**. Click or drag on a strip or error chart, use the arrow keys after focusing the viewer, or play the filtered sequence. The filter controls stepping and playback. You can still jump to any frame manually. Click a camera image to enlarge or save the original PNG. Each title shows the method, pipeline and registration outcome.
+2. In **Frame inspector**, select **Methods disagree**. Click or drag on a strip or error chart, use the arrow keys after focusing the viewer, or play the filtered sequence. The filter controls stepping and playback. You can still jump to any frame manually. Click a camera image to enlarge or save the full PNG or archived preview. Each title shows the method, pipeline and registration outcome.
 3. **Head-to-head** aligns two series by timestamp on the selected map. Inspect samples where only one method passes or pool every shared route. The distributions show one error at a time. The pass rates require both limits. You can restrict the comparison to joint registrations, nonempty ActLoc crops or frames with two usable original images. Each restriction changes the denominator.
 4. **Benchmarks** shows route heatmaps, common-route totals and downloadable measurements. To pool all seven routes, select only methods evaluated on all seven. Blank cells have no applicable measurement. **3D trajectories** shows landmark clouds, planned camera frustums and registered camera centers. Toggle distant estimates to see gross errors. The second chart shows the angle between consecutive pointing directions.
 5. **Run status** shows the source, capture counts and completed evaluations. Refresh results to pick up more checked batches in a running experiment.
@@ -26,11 +26,17 @@ The server listens on loopback only. A browser on another computer can use a loc
 
 ## Data and tests
 
-The default root is `act_map_exp/trace_actloc/matrix`. Set `PIVOT_MATRIX` to the absolute path of a different matrix before launching. The app uses that experiment alone while the directory exists. If it is absent the viewer reads the tracked [plans](../actloc/matrix/plans.npz) and [results](../actloc/matrix/results/) with all available measurements, predicted heatmaps and trajectories. Full-resolution query PNGs remain in the VM's run directories. Their absence is shown explicitly in archive mode.
+The default root is `act_map_exp/trace_actloc/matrix`. Set `PIVOT_MATRIX` to the absolute path of a different matrix before launching. The app uses that experiment alone while the directory exists. If it is absent the viewer reads the tracked [plans](../actloc/matrix/plans.npz) and [results](../actloc/matrix/results/) with all available measurements, predicted heatmaps and trajectories. The archive includes 320×240 WebP previews for every timestamp and identifies them on screen. Full-resolution query PNGs remain in the VM's run directories. All measurements use 640×480 captures. A preview is for visual inspection only. It cannot reproduce the feature extraction or the pose estimate.
+
+[previews.py](previews.py) builds one ZIP per route from the checked captures. FIF shares the same images across its two feature pipelines. All uniform frames in this experiment have identical bytes, so each pack needs only one copy for original-mode playback. The builder checks this invariant. To regenerate the previews after finalizing the experiment, run the following from the repository root with the desired run selected by `PIVOT_MATRIX`.
+
+```bash
+.actloc/viewer_env/bin/python warehouse_rebuild/viewer/previews.py warehouse_rebuild/actloc/matrix/results/previews
+```
 
 You can optionally set `PIVOT_EXTRA_RUNS` to a colon-separated list of native SIFT runs prepared with the warehouse scripts. These need a `trajopt_pipeline.yaml` and `traj_opt/warehouse_ROUTE/warehouse_ROUTE_METHOD/stamped_Twc.txt`. Use distinct run directory names. Only evaluated methods with `pose_errors.txt` supply scores. Native subsamples follow the warehouse integer spacing rule. The time-aligned view joins on timestamps even for different sample counts.
 
-The viewer only publishes the selected numbered query PNGs in its ignored `static/` directory using hard links or copies. Leave this directory for the viewer alone. You may clear it with the server stopped to release cached links. Do not modify the linked images. No renderer, ROS node or model is required for browsing.
+The viewer only publishes selected numbered query PNGs or previews in its ignored `static/` directory using hard links, copies or on-demand extraction. Leave this directory for the viewer alone. You may clear it with the server stopped to release cached links. Do not modify the linked images. No renderer, ROS node or model is required for browsing.
 
 ```bash
 .actloc/viewer_env/bin/python warehouse_rebuild/viewer/test_viewer.py -v

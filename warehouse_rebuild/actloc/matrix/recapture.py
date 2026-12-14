@@ -35,18 +35,21 @@ def main(dest, meta):
         )
         poses = np.loadtxt(str(dest / "stamped_Twc_ue.txt"))
         ids = json.loads(meta.read_text())["uniform"]
-        # Shuffle to break up successive identical scene transitions.
-        for i in np.random.RandomState(42).permutation(ids):
-            name = "%05d.png" % i
-            target = dest / "pending/images" / name
-            if target.exists():
-                continue
-            for attempt in range(4):
-                if attempt:
-                    # Revisit a fixed mapping view, then restore the original query.
-                    move(client, np.array([-9.81652, -52.99706, 3.89975, -2.795, -1.079, 0.0]))
-                    client.request("vget /camera/0/lit png")
-                    client.request("vget /camera/0/depth npy")
+        # Finish an entire pass before revisiting misses. Camera motion between
+        # failed captures is often enough to restore the RGB buffer.
+        pending = [i for i in ids if not (dest / "pending/images" / ("%05d.png" % i)).exists()]
+        for attempt in range(3):
+            if not pending:
+                return
+            if attempt:
+                move(client, np.array([-9.81652, -52.99706, 3.89975, -2.795, -1.079, 0.0]))
+                client.request("vget /camera/0/lit png")
+                client.request("vget /camera/0/depth npy")
+            retry = []
+            order = np.random.RandomState(42 + attempt).permutation(pending)
+            for i in order:
+                name = "%05d.png" % i
+                target = dest / "pending/images" / name
                 actual = move(client, poses[i, 1:])
                 png = client.request("vget /camera/0/lit png")
                 with Image.open(BytesIO(png)) as image:
@@ -68,9 +71,11 @@ def main(dest, meta):
                     tmp = target.with_suffix(".tmp")
                     tmp.write_bytes(png)
                     tmp.replace(target)
-                    break
-            else:
-                raise RuntimeError("Uniform after reset, restart renderer at " + name)
+                else:
+                    retry.append(i)
+            pending = retry
+        if pending:
+            raise RuntimeError("Uniform after reset, restart renderer at %05d.png" % pending[0])
     finally:
         client.disconnect()
 

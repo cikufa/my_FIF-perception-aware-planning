@@ -4,9 +4,11 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import numpy as np
 import pandas as pd
+from PIL import Image
 
 import data as d
 
@@ -61,7 +63,7 @@ class ViewerTests(unittest.TestCase):
         self.assertLess(pair.separation_m.max(), 1e-5)
         self.assertEqual(sum(pair.outcome == "A only"), 28)
         raw = d.view_data(b, limit)
-        self.assertEqual(raw["frames"], {})
+        self.assertEqual(len(raw["frames"]), 100 if b.preview else 0)
         self.assertEqual(np.shape(raw["grid"]), (100, 6, 18))
         self.assertEqual(np.shape(raw["support"]), (100, 3))
         self.assertEqual(len(d.map_points(a)), 5924)
@@ -87,6 +89,30 @@ class ViewerTests(unittest.TestCase):
             app.selectbox[0].set_value("warehouse_side").run()
             app.selectbox[1].set_value("r2_a20").run()
             self.assertFalse(app.exception)
+
+    def test_preview_coverage_and_versions(self):
+        if not d.has_recovery():
+            self.skipTest("No recovery archive available")
+        originals = {v.key: v for v in d.discover(False)}
+        for route in d.ROUTES:
+            views = [v for v in self.views if v.route == route]
+            with ZipFile(views[0].preview_file) as bundle:
+                self.assertIsNone(bundle.testzip())
+                keys = set(bundle.namelist())
+                for v in views:
+                    prefix = v.key.replace("superpoint_", "sift_", 1) if v.source == "GP-D" else v.key
+                    self.assertTrue(all(f"{prefix}/{i:05d}.webp" in keys for i in range(100)))
+                    bad = d.uniform_samples(v)
+                    if not bad:
+                        continue
+                    i = bad[0]
+                    for source in [v, originals[v.key]]:
+                        url = d.register_previews(source, [i])[i]
+                        with Image.open(d.HERE / url.removeprefix("app/")) as preview:
+                            self.assertEqual(preview.size, (320, 240))
+                            # Compression can introduce one level of RGB noise on black.
+                            low, high = preview.convert("L").getextrema()
+                            self.assertEqual(high - low > 3, source.corrected)
 
 
 if __name__ == "__main__":
