@@ -105,7 +105,8 @@ with st.sidebar:
     st.button("Refresh results", icon=":material/refresh:", use_container_width=True)
     with st.expander("Reading the data"):
         st.caption(
-            "PIVOT and ActLoc share the xyz path. FIF GP-D optimizes its own path. FIF views are available for the mid route on R1. Additional native FIF runs can be loaded at launch."
+            "All five policies share camera centers and a forward initialization. PIVOT and FIF use continuous yaw and pitch. ActLoc selects from 108 directions."
+            if d.POINTING else "PIVOT and ActLoc share the xyz path. FIF GP-D optimizes its own path. FIF views are available for the mid route on R1. Additional native FIF runs can be loaded at launch."
         )
         st.caption(
             "Outside limits means a returned pose exceeds at least one threshold. Miss means no pose was registered. Pending frames are never counted as failures."
@@ -430,7 +431,8 @@ def benchmark():
     )
     layout(heat, max(235, 62 + 34 * len(h)))
     st.caption(
-        "SP means SuperPoint. Blank cells have no eligible measurements. FIF was planned on the SIFT field and has separate camera positions."
+        "SP means SuperPoint. Both pipelines evaluate the same fixed-center FIF plan from the SIFT field."
+        if d.POINTING else "SP means SuperPoint. Blank cells have no eligible measurements. FIF was planned on the SIFT field and has separate camera positions."
     )
     # Keep the seven-route pointing experiment visible when the user also selects FIF.
     primary = [m for m in methods if m in {d.NAMES[k] for k in d.PRIMARY}]
@@ -443,7 +445,8 @@ def benchmark():
 def totals(stats, ready, methods, title, file):
     st.subheader(title)
     st.caption(
-        "PIVOT and ActLoc share the same camera positions. These totals include every completed route shared by the selected pointing policies."
+        "The five pointing policies share the same camera centers. Totals use routes completed by all selected methods."
+        if d.POINTING else "PIVOT and ActLoc share the same camera positions. These totals include every completed route shared by the selected pointing policies."
         if file == "fixed_centers"
         else "Each map and feature pipeline uses the intersection of completed routes. Including FIF limits this comparison to shared routes and allows the camera centers to differ."
     )
@@ -510,7 +513,7 @@ def paths():
         "Trajectories",
         list(names),
         default=[
-            k for k, v in names.items() if v.method in ("optimized_depthmap", "actloc", "fif_gp_det")
+            k for k, v in names.items() if v.method in ("optimized_depthmap", "actloc", "fif_gp_det", "fif_pointing")
         ],
     )
     selected = [names[k] for k in chosen]
@@ -541,6 +544,16 @@ def paths():
                         hoverinfo="skip",
                     )
                 )
+    directions = {}
+    if d.POINTING:
+        common = d.ROOT / "sift_r1_a30/traj_opt" / route / (route + "_none")
+        initial = np.loadtxt(common / "stamped_Twc.txt")[sample, 1:].reshape(4, 4)
+        directions["Forward input"] = initial[:3, 2]
+        ray = initial[:3, 3] + np.array([[0], [4]]) * initial[:3, 2]
+        fig.add_trace(go.Scatter3d(
+            x=ray[:, 0], y=ray[:, 1], z=ray[:, 2], mode="lines", name="Forward input",
+            line=dict(width=6, color="#183347", dash="dash"),
+        ))
     for label, v in zip(chosen, selected):
         path = d.trace(v)[:, 1:].reshape(-1, 4, 4)
         xyz = path[:, :3, 3]
@@ -586,6 +599,7 @@ def paths():
         if sample >= len(xyz):
             continue
         R = path[sample, :3, :3]
+        directions[label] = R[:, 2]
         point = xyz[sample]
         rim = (
             point
@@ -619,6 +633,12 @@ def paths():
     st.caption(
         f"Frustums use the 90° horizontal field of view. Crosses indicate estimates. {omitted} poses with translation error above 5 m are hidden to preserve scale."
     )
+    if d.POINTING:
+        rows = []
+        for name, (x, y, z) in directions.items():
+            rows.append({"View": name, "Yaw (°)": round(np.degrees(np.arctan2(y, x)), 2),
+                         "Pitch (°)": round(np.degrees(np.arctan2(z, np.hypot(x, y))), 2)})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
     st.subheader("Pointing change between frames")
     g = go.Figure()
     for name, v in zip(chosen, selected):
@@ -672,7 +692,7 @@ def status():
     c.metric("Validated batches", len(scored))
     st.subheader("Batch ledger")
     st.caption(
-        "The 112-batch matrix excludes supplementary FIF captures. Frame counts for incomplete batches show the largest attempt on disk. Refresh for the latest checked results."
+        "Frame counts for incomplete batches show the largest attempt on disk. Refresh for the latest checked results."
     )
     if result.Original_uniform.notna().any():
         st.caption(

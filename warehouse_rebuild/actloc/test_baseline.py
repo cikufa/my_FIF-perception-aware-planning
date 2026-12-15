@@ -71,6 +71,16 @@ class ReleaseTests(unittest.TestCase):
             np.testing.assert_allclose(tcw[:3, :3], qvec2rotmat(qt[:4]), atol=1e-6)
             np.testing.assert_allclose(tcw[:3, 3], qt[4:], atol=1e-6)
 
+    def test_forward_seed(self):
+        scores = np.zeros((3, 6, 18))
+        scores[:, 3, 0] = .8
+        scores[:, 3, 9] = .9
+        seed = (3, 17)
+        counts = np.array([0, 1, 1])
+        np.testing.assert_array_equal(plan.select(scores, counts, .02, seed), [[3, 17], [3, 0], [3, 0]])
+        np.testing.assert_array_equal(plan.select(scores, counts, 0., seed), [[3, 17], [3, 9], [3, 9]])
+        np.testing.assert_array_equal(plan.select(scores, counts+1, .02, seed)[0], [3, 0])
+
     def test_yaw_wrap_and_hold(self):
         maps = np.zeros((3, 6, 18))
         maps[0, 3, 17] = 1.

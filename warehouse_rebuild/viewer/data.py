@@ -36,6 +36,7 @@ NAMES = {
     "pc_trace": "FIF · PC-T",
     "none": "FIF · No info",
     "optimized": "PIVOT",
+    "fif_pointing": "FIF · GP-D yaw/pitch",
 }
 COLORS = [
     "#00796f",
@@ -53,6 +54,10 @@ COLORS = [
     "#475569",
 ]
 PRIMARY = list(NAMES)[:4]
+POINTING = (ROOT / "pointing.json").exists()
+if POINTING:
+    PRIMARY.append("fif_pointing")
+    ROUTES = ["warehouse_" + r for r in json.loads((ROOT / "pointing.json").read_text())["routes"]]
 THRESHOLDS = {
     "5 m / 10°": (5.0, 10.0),
     "0.5 m / 5°": (0.5, 5.0),

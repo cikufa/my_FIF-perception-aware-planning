@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from jobs import compare, jobs, check_plan, METHODS, key
+from jobs import compare, jobs, check_plan, methods, key
 
 
 def table(directory, name, rows):
@@ -45,7 +45,7 @@ def planning(root, out):
                 penalty = 0.02 if folder.name == "actloc" else 0.
                 if settings["penalty"] != penalty or settings["fallback_indices"] != np.flatnonzero(counts == 0).tolist():
                     raise ValueError("Wrong selection settings")
-            else:
+            elif folder.name.startswith("optimized_"):
                 with (folder / "optimization_timing.csv").open() as stream:
                     if next(csv.DictReader(stream))["prefilter_backend"] != folder.name.split("_")[1]:
                         raise ValueError("Wrong visibility filter")
@@ -82,13 +82,14 @@ def report(root, out, plans):
         results[f, dataset, route][folder.name] = (errors, counts)
     table(out, "metrics.csv", rows)
     table(out, "queries.csv", queries)
+    selected = methods(root)
     common = defaultdict(list)
     for (f, dataset, route), group in results.items():
-        if set(group) == set(METHODS):
+        if set(group) == set(selected):
             common[f, dataset].append((route, group))
     pooled = []
     for (f, dataset), items in common.items():
-        errors = {m: np.vstack([item[m][0] for _, item in items]) for m in METHODS}
+        errors = {m: np.vstack([item[m][0] for _, item in items]) for m in selected}
         counts = np.concatenate([item["actloc"][1] for _, item in items])
         both = np.isfinite(errors["actloc"][:, 0]) & np.isfinite(errors["optimized_depthmap"][:, 0])
         joint = np.logical_and.reduce([np.isfinite(e[:, 0]) for e in errors.values()])
@@ -97,7 +98,7 @@ def report(root, out, plans):
                            ("primary_pair_registered_nonempty", both & (counts > 0))]:
             if not mask.any():
                 continue
-            for method in METHODS:
+            for method in selected:
                 if name.startswith("primary") and method not in ("actloc", "optimized_depthmap"):
                     continue
                 pooled.append(dict(features=f, dataset=dataset, routes=len(items), subset=name, method=method,

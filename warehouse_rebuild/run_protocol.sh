@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -eo pipefail
-dataset="${1:?Usage: run_protocol.sh DATASET smoke|full RUN_DIR [plan|evaluate|analyze|all]}"
+dataset="${1:?Usage: run_protocol.sh DATASET smoke|full RUN_DIR [xyz|plan|evaluate|analyze|all]}"
 protocol="${2:?Select smoke or full}"
 run="${3:?Provide a fresh output directory or the current prepared run}"
 stage="${4:-all}"
-case "$stage" in plan|evaluate|analyze|all) ;; *) exit 2 ;; esac
+case "$stage" in xyz|plan|evaluate|analyze|all) ;; *) exit 2 ;; esac
 source "$HOME/fov_ws/warehouse.env"
 source /opt/ros/melodic/setup.bash
 source "$FIF_CATKIN/devel/setup.bash"
@@ -13,7 +13,7 @@ export ROS_HOME="$FIF_ASSETS/ros-home"
 export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_HOSTNAME=localhost
 cd "$FIF_REPO"
 
-if [[ "$stage" == plan || "$stage" == all ]]; then
+if [[ "$stage" == xyz || "$stage" == plan || "$stage" == all ]]; then
   reference="$FIF_REPO/act_map_exp/exp_data/warehouse_base_model_$dataset"
   if [[ ! -f "$run/trajopt_pipeline.yaml" ]]; then
     python3 "$FIF_HANDOFF/prepare_run.py" "$FIF_REPO" "$reference" "$run" "$dataset" "$protocol"
@@ -23,11 +23,12 @@ source "$run/camera.env"
 read -r -a trajectories <<< "$FIF_TRAJS"
 printf 'Run directory %s\n' "$run"
 
-if [[ "$stage" == plan || "$stage" == all ]]; then
+if [[ "$stage" == xyz || "$stage" == plan || "$stage" == all ]]; then
   bash "$FIF_HANDOFF/load_map.sh" "$dataset" "$protocol" 2>&1 | tee "$run/logs/maps.log"
   python3 act_map_exp/scripts/run_planner_exp.py "$run/plan_xyz.yaml" \
     --top_outdir "$run/traj_opt_xyz" --mode plan --fail_on_error --show_subprocess \
     2>&1 | tee "$run/logs/plan-xyz.log"
+  if [[ "$stage" == xyz ]]; then exit 0; fi
   if [[ "$protocol" == smoke ]]; then
     test ! -e "$run/traj_opt"
     cp -a "$run/traj_opt_xyz" "$run/traj_opt"

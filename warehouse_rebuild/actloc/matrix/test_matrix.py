@@ -1,4 +1,6 @@
 """Offline contract tests with the pinned hloc checkout in PYTHONPATH."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
@@ -15,6 +17,15 @@ class MatrixTests(unittest.TestCase):
         tasks = list(jobs(HERE))
         self.assertEqual(len(set(map(key, tasks))), 112)
         self.assertEqual(len(set(p.parent for p in tasks)), 28)
+
+    def test_pointing_schedule(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pointing.json").write_text('{"routes": ["mid"]}')
+            tasks = list(jobs(root))
+            self.assertEqual(len(set(map(key, tasks))), 20)
+            self.assertEqual(sum(p.name == "fif_pointing" for p in tasks), 4)
+            self.assertEqual({p.parents[1].name for p in tasks}, {"warehouse_mid"})
 
     def test_nn_parity(self):
         gen = torch.Generator().manual_seed(41)

@@ -73,21 +73,22 @@ def predict(centres, scene, model, backend, device, dtype, empty):
     return scores, counts
 
 
-def select(scores, counts, penalty):
+def select(scores, counts, penalty, initial_cell=None):
     from planning import hybrid_cost_vp_selection
 
     # A missing crop supplies no evidence. Holding preserves the previous cell as
-    # the motion prior for the next valid prediction. Seed a leading gap at +X.
+    # the motion prior for the next valid prediction. Default to +X for legacy leading gaps.
     valid = counts > 0
     if not valid.any():
         raise ValueError("No ActLoc predictions on this route")
     maps = scores[valid]
-    if not valid[0]:
+    seeded = initial_cell is not None or not valid[0]
+    if seeded:
         prior = np.zeros_like(scores[0])
-        prior[3, 9] = 1.0
+        prior[(3, 9) if initial_cell is None else initial_cell] = 1.0
         maps = np.concatenate(([prior], maps))
     cells, _ = hybrid_cost_vp_selection(maps, penalty)
-    index = np.cumsum(valid) - int(valid[0])
+    index = np.cumsum(valid) - int(not seeded)
     return np.asarray(cells)[index]
 
 
@@ -115,9 +116,15 @@ def plan_route(source, args, scene, model, backend, device, dtype, metadata):
     start = perf_counter()
     scores, counts = predict(centres, scene, model, backend, device, dtype, args.empty)
     inferred = perf_counter()
-    cells = select(scores, counts, args.penalty)
+    write_selection(output, raw, scores, counts, metadata, inferred-start)
+
+
+def write_selection(output, raw, scores, counts, metadata, inference_s, initial_cell=None):
+    start = perf_counter()
+    centres = raw[:, [4, 8, 12]]
+    cells = select(scores, counts, metadata["penalty"], initial_cell)
     twc, ue = poses_for_cells(cells, centres)
-    elapsed = perf_counter() - start
+    elapsed = inference_s + perf_counter() - start
     chosen = scores[np.arange(len(cells)), cells[:, 0], cells[:, 1]]
     output.mkdir()
     np.savetxt(output / "stamped_Twc.txt", np.c_[raw[:, 0], twc.reshape(len(raw), 16)], fmt="%.17g")
@@ -128,7 +135,7 @@ def plan_route(source, args, scene, model, backend, device, dtype, metadata):
                fmt="%d,%.17g,%d,%d,%d,%.9g,%.6f,%.6f,%d", comments="",
                header="index,time_s,points,row,col,p_good,ue_pitch_deg,ue_yaw_deg,fallback")
     info = dict(metadata, samples=len(raw), fallback_indices=np.flatnonzero(counts == 0).tolist(),
-                preprocess_inference_s=inferred-start, pointing_s=elapsed)
+                preprocess_inference_s=inference_s, pointing_s=elapsed)
     (output / "actloc.json").write_text(json.dumps(info, indent=2) + "\n")
     print(output, json.dumps(info), flush=True)
 

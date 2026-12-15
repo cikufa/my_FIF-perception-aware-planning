@@ -1,6 +1,7 @@
 """Queue of fixed 100-query jobs. One atomic directory per rendering or evaluation."""
 from contextlib import contextmanager
 import fcntl
+import json
 from pathlib import Path
 import sys
 
@@ -16,11 +17,22 @@ MAPS = ("r1_a30", "r2_a20")
 FEATURES = ("superpoint", "sift")
 
 
+def pointing_config(root):
+    path = (root.parent if (root / "quality").is_dir() else root) / "pointing.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def methods(root):
+    return METHODS + ("fif_pointing",) if pointing_config(root) else METHODS
+
+
 def jobs(root, features=FEATURES):
-    for suffix in ROUTES:
+    config = pointing_config(root)
+    selected = methods(root)
+    for suffix in config.get("routes", ROUTES):
         route = "warehouse_" + suffix
         for dataset in MAPS:
-            for method in METHODS:
+            for method in selected:
                 for f in features:
                     run = root / (f + "_" + dataset)
                     yield run / "traj_opt_xyz" / route / (route + "_none") / method
@@ -38,6 +50,12 @@ def check_plan(folder):
         raise ValueError("Source camera paths changed")
     ue, axes = compare.check_poses(source, folder)
     np.testing.assert_array_equal(ue[:, 0], np.arange(100))
+    if pointing_config(run.parent):
+        raw = np.loadtxt(source / "stamped_Twc.txt")
+        planned = np.loadtxt(folder / "stamped_Twc.txt")
+        cols = [0, 4, 8, 12]
+        np.testing.assert_array_equal(planned[:, cols], raw[:, cols])
+        np.testing.assert_allclose(ue[:, 6], 0, atol=1e-5)
     return ue, compare.motion(axes)
 
 

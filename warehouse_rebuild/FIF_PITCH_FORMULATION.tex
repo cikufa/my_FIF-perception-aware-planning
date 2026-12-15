@@ -1,0 +1,544 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,bm,booktabs,array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,urlcolor=blue!55!black}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\allowdisplaybreaks
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\SO}{\mathrm{SO}(3)}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\ee}{\mathbf{e}}
+\newcommand{\crossmat}[1]{[#1]_{\times}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\title{Adding Independent Camera Pitch to FIF Polynomial Trajectory Optimization\\\large Formulation, derivatives, assumptions, and alignment with PIVOT}
+\author{Implementation note for the warehouse localization workspace}
+\date{12 December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The implemented extension adds a camera-relative tilt polynomial to FIF's
+existing body-position and body-heading trajectory. The new camera pose is
+$T_{wc}=T_{wb}T_{bc}\operatorname{diag}(R_x(\theta),1)$.
+This supplies a second independent pointing control while retaining FIF's
+acceleration-derived quadrotor attitude. It models an ideal camera tilt joint,
+rather than an independently pitch-controlled quadrotor body. It is a coherent
+extension for joint planning, but it does not yet make the experiment identical
+to PIVOT's fixed-camera-centre, viewing-direction optimization problem.
+\end{abstract}
+
+\tableofcontents
+
+\section{Scope, notation, and implementation identity}
+
+This note describes the FIF \code{poly-yaw-pitch} branch, based on the
+\code{revbuild} reconstruction. The implementation commits are:
+\begin{quote}\small
+FIF: \code{1c77fe36b8088e0e370e65ac11e0341d4b0b8543}\\
+PIVOT: \code{f2e154b515f500d005be5571b56b9a1fa3c22d01}.
+\end{quote}
+The pitch extension is our modification of the experimental planner; it is not
+a formulation claimed by the original FIF paper.
+
+The transform $T_{ab}$ maps coordinates from frame $b$ into frame $a$.
+The frames $w,b,c$ denote world, quadrotor body, and camera. Thus
+\begin{equation}
+ T_{wb}=\begin{bmatrix}R_{wb}&p\\0&1\end{bmatrix},\qquad
+ T_{bc}=\begin{bmatrix}R_{bc}&r_{bc}\\0&1\end{bmatrix}.
+\end{equation}
+Here $p$ is body position, $p_c$ is camera-centre position, $\psi$ is the
+body-heading input, and $\theta$ is the added camera-relative pitch.
+Positions are metres, time is seconds, and angles are radians internally.
+Waypoint angles in YAML are degrees and are converted on input.
+
+The camera optical axes are $+x_c$ right, $+y_c$ down, and $+z_c$ forward.
+Camera poses in this note are camera-to-world $T_{wc}$, not COLMAP's
+world-to-camera $T_{cw}=T_{wc}^{-1}$.
+
+\section{Original FIF trajectory and body attitude}
+
+The original polynomial planning variables are
+\begin{equation}
+ q(t)=\bigl[p(t)^T,\psi(t)\bigr]^T,\qquad p(t)\in\R^3.
+\end{equation}
+The paper's experiment uses a continuous, four-degree-of-freedom piecewise
+polynomial trajectory, with position/yaw dynamics, collision potential, and
+information potential costs~\cite{fif}. The exact rotation reconstruction below
+is taken from the restored implementation.
+
+Let $g=9.81\,\mathrm{m\,s^{-2}}$. Define
+\begin{align}
+ b_3 &= \frac{\ddot p+g\ee_z}{\|\ddot p+g\ee_z\|},&
+ h(\psi)&=\begin{bmatrix}\cos\psi&\sin\psi&0\end{bmatrix}^{T},\\
+ b_2&=\frac{b_3\times h}{\|b_3\times h\|},&
+ b_1&=b_2\times b_3,\\
+ R_{wb}&=\begin{bmatrix}b_1&b_2&b_3\end{bmatrix}.
+ \label{eq:body}
+\end{align}
+The implementation additionally normalizes $b_1$ for numerical robustness.
+Thus $R_{wb}=R_{wb}(\ddot p,\psi)$: body roll and pitch already vary with
+acceleration, but are not independent optimization variables.
+
+\textbf{Reason for the modeling choice.}
+The body thrust direction is already set by $\ddot p+g\ee_z$. Adding an
+independent body Euler pitch without changing this relationship would generally
+conflict with the quadrotor acceleration model. Instead, we add an independent
+camera tilt joint. This retains the original attitude construction, although
+it does not add actuator limits or establish full dynamic feasibility.
+
+The inherited construction is singular if $\ddot p+g\ee_z=0$ or
+$b_3\times h=0$. The extension does not remove those singularities.
+
+\section{Added pitch and camera kinematics}
+
+The extended trajectory is
+\begin{equation}
+ \boxed{q_{\mathrm{ext}}(t)=\bigl[p(t)^T,\psi(t),\theta(t)\bigr]^T.}
+\end{equation}
+Define the right-handed camera-$x$ rotation
+\begin{equation}
+ R_x(\theta)=\begin{bmatrix}
+ 1&0&0\\0&\cos\theta&-\sin\theta\\0&\sin\theta&\cos\theta
+ \end{bmatrix}.
+\end{equation}
+The implemented camera pose is
+\begin{equation}
+ \boxed{T_{wc}=T_{wb}T_{bc}
+ \begin{bmatrix}R_x(\theta)&0\\0&1\end{bmatrix}.}
+ \label{eq:camera}
+\end{equation}
+Expanding the product gives
+\begin{align}
+ \boxed{R_{wc}=R_{wb}R_{bc}R_x(\theta),}\qquad
+ \boxed{p_c=p+R_{wb}r_{bc}.}
+ \label{eq:centre}
+\end{align}
+
+The extra rotation is about the optical right axis, at the camera centre.
+Right multiplication makes it a camera-relative tilt. The order of factors
+is part of the model: placing the new rotation elsewhere would describe a
+different joint axis or reference frame.
+
+Changing $\theta$ alone does not move the camera centre. This assumes an ideal
+tilt pivot at that centre; a physical gimbal with an offset pivot needs an
+additional translation model. No independent roll joint is introduced.
+
+\subsection{Sign and axis sanity check for the warehouse mounting}
+
+The provided configuration uses
+\begin{equation}
+ R_{bc}=\begin{bmatrix}1&0&0\\0&0&1\\0&-1&0\end{bmatrix},\qquad
+ r_{bc}=\begin{bmatrix}0\\0.3\\0\end{bmatrix}\mathrm{m}.
+\end{equation}
+For a level body, $R_{wb}=R_z(\psi)$. The optical axis becomes
+\begin{equation}
+ \boxed{d(\psi,\theta)=R_{wc}\ee_3=
+ \begin{bmatrix}
+ -\sin\psi\cos\theta\\\cos\psi\cos\theta\\\sin\theta
+ \end{bmatrix}.}
+ \label{eq:direction}
+\end{equation}
+In particular,
+\begin{equation}
+ d(0,0)=\begin{bmatrix}0\\1\\0\end{bmatrix},\qquad
+ d(0,30^\circ)=\begin{bmatrix}0\\\sqrt{3}/2\\1/2\end{bmatrix}.
+\end{equation}
+Positive pitch raises the optical axis. For this level-body case, the camera
+azimuth is $\psi+90^\circ$ because of the mounting.
+
+\textbf{Interpretation:} $\theta$ is not generally the world Euler pitch of
+$R_{wc}$. With body acceleration, it is a local tilt relative to the nominal
+camera mounting. Likewise, $\psi$ is a body-heading input, not directly the
+camera's world azimuth.
+
+\section{Polynomial representation and constraints}
+
+For segment $s$ and local time $\tau\in[0,\Delta_s]$,
+\begin{align}
+ p_s(\tau)&=\sum_{k=0}^{9}a_{s,k}\tau^k,\quad a_{s,k}\in\R^3,\\
+ \psi_s(\tau)&=\sum_{k=0}^{5}b_{s,k}\tau^k,\\
+ \boxed{\theta_s(\tau)=\sum_{k=0}^{5}c_{s,k}\tau^k.}
+\end{align}
+Pitch copies yaw's quintic representation and acceleration smoothness model.
+Segment durations remain fixed; the example uses five equal segments over
+ten seconds.
+
+Ceres optimizes free vertex derivative values, rather than independently
+changing every coefficient. For pitch, the existing polynomial machinery gives
+\begin{equation}
+ \bm c_\theta=L_\theta
+ \begin{bmatrix}d_{\theta,f}\\d_{\theta,p}\end{bmatrix},
+ \label{eq:poly-map}
+\end{equation}
+where $d_{\theta,f}$ contains fixed derivatives and $d_{\theta,p}$ contains
+free derivatives. Position continuity is enforced through derivative order four;
+yaw and pitch continuity is enforced through derivative order two.
+
+Pitch constraints mirror yaw:
+\begin{itemize}
+ \item Each supplied pitch waypoint value is fixed.
+ \item Start/end pitch rate and acceleration are zero.
+ \item At additional supplied interior waypoints, zero-derivative constraints
+ follow \path{waypoint_zero_deriv_max}.
+ \item Other vertex derivative quantities remain free.
+\end{itemize}
+A legacy waypoint $[x,y,z,\psi_{\deg}]$ implies zero pitch at that supplied
+waypoint. An extended waypoint is
+$[x,y,z,\psi_{\deg},\theta_{\deg}]$.
+Zero pitch at supplied waypoints does not force zero pitch between them.
+
+For the tested five-segment trajectory with only start/end supplied, the four
+internal vertices have five free derivatives per position dimension and three
+per angle. The count is
+\begin{equation}
+ \underbrace{4\times5\times3}_{60\ \mathrm{position}}+
+ \underbrace{4\times3}_{12\ \mathrm{yaw}}+
+ \underbrace{4\times3}_{12\ \mathrm{pitch}}=84.
+\end{equation}
+This is a count of optimization parameters, not an 84-dimensional physical
+state at an instant.
+
+\section{Extended objective}
+
+Let $D(p)$ be the ESDF distance at body position, $\mu(T_{wc})$ the existing
+information metric, and $U_{\mathrm{obs}},U_{\mathrm{info}}$ the existing
+collision and information potentials. The objective is
+\begin{equation}
+\boxed{\begin{aligned}
+ J={}&w_p\int_0^T\|p^{(4)}\|^2\dd t
+ +w_\psi\int_0^T\ddot\psi^2\dd t
+ +w_\theta\int_0^T\ddot\theta^2\dd t\\
+ &+w_{\mathrm{obs}}\int_0^T
+ U_{\mathrm{obs}}(D(p))\|\dot p\|\dd t\\
+ &+w_{\mathrm{info}}\int_0^T
+ U_{\mathrm{info}}\bigl(\mu(T_{wc})\bigr)\|\dot p\|\dd t.
+\end{aligned}}
+\label{eq:objective}
+\end{equation}
+The pitch acceleration term is new. All information queries use the pitched
+camera pose from Eq.~\eqref{eq:camera}. The FIM, its selected scalar metric,
+and the map representation are retained.
+
+The localization FIM remains a six-dimensional camera-pose information matrix.
+Adding a fifth planning variable does not replace it with a five-dimensional
+FIM or change the localization estimator state.
+
+\subsection{Weights and interpretation}
+
+The provided example uses
+\begin{equation}
+ (w_p,w_\psi,w_\theta,w_{\mathrm{obs}},w_{\mathrm{info}})
+ =(0.01,2,2,20000,2).
+\end{equation}
+Setting $w_\theta=w_\psi$ is a symmetric initial choice because both angular
+terms use radians and squared angular acceleration. It is not a calibrated
+equivalence to PIVOT's regularization and has not been established as optimal.
+
+The angular penalty encourages smooth joint motion. It is not itself a hard
+bound on angle, angular velocity, or acceleration; no such hardware bounds
+were added. Angles are real scalar polynomial variables, so wraparound and
+pole behavior also differ from a coordinate-free sphere formulation.
+
+\subsection{Inherited path-length weighting and sampled integration}
+
+The factor $\|\dot p\|$ weights collision and information by body path length,
+not simply elapsed time. Their numerical implementation accumulates left
+sample contributions of the form
+\begin{equation}
+ J_{\mathrm{info}}\simeq w_{\mathrm{info}}\sum_k
+ \|\dot p_k\|\Delta t_k U_{\mathrm{info}}(\mu_k).
+\end{equation}
+The example requests approximately $0.1$ s sampling. The integration loop
+avoids segment endpoints by $10^{-3}$ s and skips samples with body speed
+below $10^{-6}$ m/s. Thus stationary pointing is not rewarded by this
+information integral. These are inherited implementation details, not new
+PIVOT-like time weights.
+
+Collision queries use body position $p$, not camera centre $p_c$. The added
+pitch does not introduce gimbal geometry collision checks or convert a soft
+ESDF penalty into a hard collision-free guarantee.
+
+\subsection{Information potential}
+
+The default information potential has threshold $\epsilon>0$ and value
+$v_0$ at zero:
+\begin{equation}
+ U_{\mathrm{info}}(\mu)=\begin{cases}
+ 0,&\mu>\epsilon,\\
+ v_0(\mu/\epsilon-1)^2,&0\leq\mu\leq\epsilon,\\
+ v_0-2v_0\mu/\epsilon,&\mu<0.
+ \end{cases}
+\end{equation}
+The thresholds are those of the existing metric and map representation.
+Above threshold, the information gradient is zero; angular smoothness can
+therefore determine pointing even when more information could be obtained.
+An existing alternative uses negative information directly. The pitch
+extension does not select a new information objective.
+
+\section{Derivatives introduced by pitch}
+
+\subsection{Camera rotation and centre}
+Write $R_0=R_{wb}R_{bc}$ and
+\begin{equation}
+ G_x=\crossmat{\ee_x}=\begin{bmatrix}0&0&0\\0&0&-1\\0&1&0\end{bmatrix}.
+\end{equation}
+Since $R_x(\theta)=\exp(\theta G_x)$,
+\begin{equation}
+ \boxed{\frac{\partial R_{wc}}{\partial\theta}
+ =R_0R_x(\theta)G_x,\qquad
+ \frac{\partial p_c}{\partial\theta}=0.}
+ \label{eq:pose-jac}
+\end{equation}
+For a scalar information metric,
+\begin{equation}
+ \frac{\partial\mu}{\partial\theta}
+ =\left\langle\frac{\partial\mu}{\partial R_{wc}},
+ R_0R_x(\theta)G_x\right\rangle_F.
+\end{equation}
+The code implements the equivalent chain through FIF's existing local
+rotation-gradient convention:
+\begin{equation}
+ \mu_\theta=
+ \frac{\partial\mu}{\partial\phi}
+ \frac{\partial\phi}{\partial\operatorname{vec}_r(R_{wc})}
+ \frac{\partial\operatorname{vec}_r(R_{wc})}{\partial\theta}.
+\end{equation}
+Here $\operatorname{vec}_r$ stacks matrix entries in row-major order and
+$\phi$ denotes the inherited local rotational perturbation convention, not a
+global Euler-angle chart.
+
+\subsection{Information gradient with respect to polynomial parameters}
+Let $\eta_j$ be a free pitch derivative parameter. From
+Eq.~\eqref{eq:poly-map}, the polynomial evaluator supplies
+$B_{k,j}=\partial\theta_k/\partial\eta_j$. A quadrature sample contributes
+\begin{equation}
+ \boxed{\frac{\partial J_{\mathrm{info},k}}{\partial\eta_j}
+ =w_{\mathrm{info}}\|\dot p_k\|\Delta t_k
+ U'_{\mathrm{info}}(\mu_k)\,\mu_{\theta,k}\,B_{k,j}.}
+\end{equation}
+There is no camera-position or speed derivative in this pitch-only chain.
+
+\subsection{Pitch smoothness gradient}
+With fixed/free derivatives partitioned as $d_f,d_p$, the polynomial machinery
+computes
+\begin{equation}
+ J_\theta=\begin{bmatrix}d_f\\d_p\end{bmatrix}^{T}
+ Q\begin{bmatrix}d_f\\d_p\end{bmatrix}.
+\end{equation}
+For symmetric $Q$, its free-parameter gradient is
+\begin{equation}
+ \boxed{\nabla_{d_p}J_\theta=2Q_{pf}d_f+2Q_{pp}d_p.}
+\end{equation}
+The objective adds this term multiplied by $w_\theta$. The matrix $Q$ is the
+existing closed-form integrated squared-acceleration quadratic form.
+
+\subsection{Coupling to existing position and yaw derivatives}
+The existing information derivatives must also use the pitched camera:
+\begin{align}
+ \frac{\partial R_{wc}}{\partial\psi}
+ &=\frac{\partial R_{wb}}{\partial\psi}R_{bc}R_x(\theta),\\
+ \frac{\partial p_c}{\partial\psi}
+ &=\frac{\partial R_{wb}}{\partial\psi}r_{bc},\\
+ \frac{\partial R_{wc}}{\partial\ddot p_j}
+ &=\frac{\partial R_{wb}}{\partial\ddot p_j}R_{bc}R_x(\theta),\\
+ \frac{\partial p_c}{\partial\ddot p_j}
+ &=\frac{\partial R_{wb}}{\partial\ddot p_j}r_{bc}.
+\end{align}
+The information gradient with respect to position parameters also includes
+direct body-position effects, acceleration-derived attitude effects, and the
+derivative of $\|\dot p\|$. Yaw includes both rotation and camera-lever-arm
+effects. Evaluating pitched views while differentiating the old untilted
+camera would be inconsistent; the implementation propagates the pitched
+rotation into these existing chains.
+
+\section{What is, and is not, aligned with PIVOT}
+
+\subsection{PIVOT optimizes directions on the sphere}
+PIVOT's effective orientation variable is
+\begin{equation}
+ d_i=R_i\ee_3\in S^2,\qquad R_i\in\SO,
+\end{equation}
+at prescribed camera centres $\bar p_{c,i}$. Yaw and pitch can describe this
+two-dimensional direction space, but PIVOT uses exponential-map rotation
+updates rather than explicit yaw/pitch coordinates~\cite{pivot}.
+Its objective has the structure
+\begin{equation}
+ \max_{\{R_i\}}\ \sum_i F_i(R_i\ee_3)
+ +\lambda\sum_i(R_i\ee_3)^T(R_{i+1}\ee_3),
+ \qquad p_{c,i}=\bar p_{c,i}.
+\end{equation}
+Both terms depend on the optical axis under the conical FoV model, so optical
+roll does not contribute to this objective. The current code represents full
+rotations and supports the consistent body-frame update
+$R_i\leftarrow R_i\exp(\crossmat{\delta_i})$, or its equivalent world-frame form.
+
+\subsection{Instantaneous pointing freedom versus trajectory freedom}
+For a level body and unrestricted yaw/pitch, Eq.~\eqref{eq:direction} covers
+all of $S^2$. The extra pitch therefore supplies the missing independent
+pointing control in that setting. Pole singularities and redundant scalar
+angle representations remain.
+
+Equal instantaneous direction coverage does not imply equal feasible
+trajectories. FIF constrains yaw/pitch to piecewise quintics with prescribed
+waypoint and derivative conditions. PIVOT updates sampled directions with a
+neighbor-alignment objective. A sample sequence available to PIVOT need not
+be representable by the chosen FIF polynomial family.
+
+\begin{center}\small
+\begin{tabular}{@{}p{0.21\textwidth}p{0.35\textwidth}p{0.35\textwidth}@{}}
+\toprule
+Property & Extended FIF & PIVOT\\\midrule
+Translation & Body xyz changes in \code{JointYawPitch} & Camera centres fixed\\
+Pointing variables & Body heading and camera-relative tilt polynomials & Directions on $S^2$, represented by rotations\\
+Smoothness & Squared angular acceleration & Neighbor optical-axis alignment\\
+Temporal family & Piecewise quintic angles & Sampled directions\\
+Orientation boundaries & Supplied angle values and derivative constraints & Current trajectory loop retains endpoint rotations\\
+New hardware bounds & None added & A shared feasible-pointing policy is still needed\\
+\bottomrule
+\end{tabular}\end{center}
+
+These smoothness objectives are different even on a level body. From
+Eq.~\eqref{eq:direction},
+\begin{equation}
+ \|\dot d\|^2=\cos^2\theta\,\dot\psi^2+\dot\theta^2.
+\end{equation}
+For small equal sample intervals $\Delta t$,
+\begin{equation}
+ d(t)^Td(t+\Delta t)
+ =1-\tfrac12\|\dot d(t)\|^2\Delta t^2+O(\Delta t^3).
+\end{equation}
+Thus neighboring-direction alignment locally discourages direction rate,
+whereas FIF's added term penalizes the joint angle's second derivative.
+Matching their numeric weights cannot make these regularizers identical.
+
+\subsection{Fixed body positions do not imply fixed camera positions}
+With the stock mounting,
+\begin{equation}
+ p_c=p+0.3R_{wb}\ee_y.
+\end{equation}
+Yaw changes $p_c$ even with fixed $p$. Therefore the added \code{YawPitch}
+mode does not by itself establish identical query positions. This mode fixes
+the initialized position polynomial; it does not import an arbitrary saved
+trajectory. \code{JointYawPitch} changes body xyz as well.
+
+\subsection{Full camera rotation and rendered roll}
+FIF obtains a full camera rotation from the body/mount/tilt construction.
+PIVOT carries a full rotation through its updates, although its conical
+objective ignores optical roll. Equal optical axes can therefore have
+different full camera rotations. Rectangular rendered images can change with
+roll, affecting registration. A controlled localization comparison needs a
+shared rule for lifting each direction to a full camera rotation, including
+handling directions near the chosen up-vector singularity.
+
+\subsection{Required conditions for the planned controlled comparison}
+To compare pointing objectives under the same feasible set, prescribe the
+same camera-centre samples, the same feasible directions and endpoints, and
+the same rule for full camera orientation. Use the same landmark/filter and
+occlusion policy, camera calibration, renderer, fixed reference model, and
+localization evaluator. Decide explicitly whether smoothness and temporal
+parameterization are shared or are part of the algorithms being compared.
+
+The joint polynomial extension supports a whole-pipeline comparison. It does
+not complete the previously proposed fixed-route comparison among PIVOT,
+centroid, forward, a $2^\circ$ reference, and soft PC-T/PC-D.
+
+\section{Modes, exports, and implementation locations}
+\begin{itemize}
+ \item \code{JointYawPitch}: optimize body xyz, body heading, and camera tilt.
+ \item \code{Joint}: optimize body xyz/heading; camera tilt remains at its
+ initialized polynomial, zero for legacy four-column waypoints.
+ \item \code{YawPitch}: optimize heading/tilt while retaining the initialized
+ body-position polynomial, subject to the lever-arm caveat above.
+ \item \code{PitchDynamic}: include the pitch acceleration cost with its
+ configured weight.
+ \item \code{stamped_Twb.txt}: body poses.
+ \item \code{stamped_Twc.txt} and \code{stamped_Twc_ue.txt}: pitched camera
+ poses, including the renderer coordinate conversion in the latter.
+ \item \code{stamped_camera_pitch_rad.txt}: sampled local camera tilt.
+ \item \code{ceres_summary.yaml}: records \code{optimized_camera_pitch} and
+ the radians unit.
+\end{itemize}
+
+Paths below are relative to the authoritative FIF repository:
+\begin{itemize}\small
+ \item \path{act_map_exp/src/exp_utils.cpp}: body attitude and pitched pose.
+ \item \path{act_map_exp/include/act_map_exp/quad_traj_opt.h}: variables/modes.
+ \item \path{act_map_exp/include/act_map_exp/quad_traj_opt_impl.h}: polynomial
+ setup, costs, chain-rule gradients, parameter packing, exports.
+ \item \path{act_map_exp/include/act_map_exp/poly_traj_helper.h}: polynomial
+ derivative mapping and quadratic dynamic costs.
+ \item \path{act_map_exp/tests/test_quad_traj_opt_pitch.cpp}: pitch tests.
+ \item \path{act_map_exp/params/quad_traj_opt/warehouse/warehouse_mid_yaw_pitch.yaml}:
+ example configuration.
+ \item \path{warehouse_rebuild/POLYNOMIAL_PITCH.md}: build/run instructions.
+ \item \path{warehouse_rebuild/PITCH_VALIDATION.md}: recorded validation.
+\end{itemize}
+The active PIVOT trajectory implementation is
+\path{Manifold_cpp/trajectory_optimization_on_manifold/trajectory_optimizer_copy.h}.
+
+\section{Validation evidence and limits}
+Recorded checks on the reconstructed VM were:
+\begin{itemize}
+ \item Release build passed; three new pitch tests and eight existing
+ geometry/polynomial tests passed.
+ \item All 84 smoothness-objective parameters passed finite differences;
+ maximum scaled discrepancy was approximately $6.04\times10^{-7}$.
+ \item New pitch derivatives through the released warehouse quadratic field
+ passed with maximum scaled discrepancy $7.89\times10^{-4}$, below the
+ $0.002$ tolerance for the inherited angular stencil.
+ \item The camera rotation Jacobian passed the $10^{-8}$ absolute-tolerance
+ test; positive tilt sign and camera-centre invariance were checked.
+ \item Exported camera transforms matched Eq.~\eqref{eq:camera} to within
+ $9.6\times10^{-14}$ maximum matrix-entry difference.
+ \item An actual r1 GP-D planning run produced camera tilt between
+ $-27.2634^\circ$ and $+34.2423^\circ$. These are observed values, not limits.
+ \item Repeated xyz-only planning matched all 100 archived samples exactly.
+\end{itemize}
+
+The field evaluator retains a one-degree angular finite-difference stencil
+and a spatial stencil of $0.1$ voxel. Existing xyz/yaw derivatives differed
+substantially from tiny-step finite differences in the fixture (maximum scaled
+discrepancy about $0.74$). Their behavior was retained and documented; the
+pitch test does not establish that all field gradients are exact.
+
+Both joint planning runs reached the 100-iteration limit. They demonstrate
+execution of the new model, not convergence or improved localization. New
+rendering/registration evaluation was not part of the pitch feature test.
+
+Planning output directory:
+\begin{quote}\small
+\path{/home/vboxuser/fov_ws/runs/polynomial-pitch-validation-20261209T203245Z}
+\end{quote}
+Validation pointer:
+\begin{quote}\small
+\path{/home/vboxuser/fov_ws/warehouse_assets/pitch-validation-run-path.txt}
+\end{quote}
+
+\section{Assessment}
+The extension is a five-variable body-position/body-heading/camera-tilt
+trajectory model with consistent camera kinematics and a new pitch gradient
+chain. It is appropriate to describe it as FIF polynomial planning with an
+independent ideal camera tilt joint. It adds the missing pointing control,
+but identical PIVOT/FIF camera-centre paths and feasible pointing trajectories
+still require an explicit common experimental formulation.
+
+\begin{thebibliography}{9}
+\bibitem{fif} Z. Zhang and D. Scaramuzza,
+\emph{Fisher Information Field: an Efficient and Differentiable Map for
+Perception-aware Planning}.
+\url{https://arxiv.org/abs/2008.03324}.
+\bibitem{pivot} PIVOT paper, arXiv:2609.19510.
+\url{https://arxiv.org/abs/2609.19510}.
+The locally archived PDF was inspected for its sphere formulation and
+direction-continuity objective.
+\bibitem{fifcode} Modified FIF implementation.
+\url{https://github.com/cikufa/my_FIF-perception-aware-planning/tree/poly-yaw-pitch}.
+\bibitem{pivotcode} PIVOT reconstruction.
+\url{https://github.com/droneslab/PIVOT/tree/revbuild}.
+\end{thebibliography}
+\end{document}
