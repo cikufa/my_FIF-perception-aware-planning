@@ -117,3 +117,5 @@ We mostly use the simulation as a server: you can start it and let it run in the
 * Complete examples of using FIF in RRT* and trajectory optimization along with common planning objectives.
 * Runnable code for the motion planning experiments in the paper
 * Quantitative evaluation of the localization accuracy in photorealistic simulation.
+
+See the [PIVOT comparison register](comparisons/README.md) for baseline branches, inputs, runs, sanity checks, timings, results and revision questions.

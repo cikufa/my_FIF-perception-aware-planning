@@ -1,0 +1,1 @@
+../../../warehouse_rebuild/pc/RENDER_DIAGNOSIS.md

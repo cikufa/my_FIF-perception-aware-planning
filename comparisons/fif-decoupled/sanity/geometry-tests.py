@@ -1,0 +1,1 @@
+../../../warehouse_rebuild/pointing/test_pointing.py
