@@ -27,7 +27,7 @@ DATA = REPO / "act_map_exp/exp_data"
 RELEASE = REPO / ".actloc/ActLoc"
 
 
-def stage(root, matrix, xyz, routes):
+def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES):
     root.mkdir(parents=True)
     (root / "logs").mkdir()
     (root / "reference.h5").symlink_to(matrix / "reference.h5")
@@ -39,8 +39,8 @@ def stage(root, matrix, xyz, routes):
         raw = np.loadtxt(xyz / path / "stamped_Twc.txt")
         angles.save(common / path, raw, angles.forward(raw))
         paths.append(path)
-    for ds in MAPS:
-        for feature in FEATURES:
+    for ds in datasets:
+        for feature in features:
             run = root / (feature + "_" + ds)
             original = matrix / run.name
             shutil.copytree(original / "pivot_landmarks", run / "pivot_landmarks")
@@ -59,9 +59,9 @@ def stage(root, matrix, xyz, routes):
     return paths
 
 
-def pivot(run, paths, backend, env):
+def pivot(run, paths, backend, env, yaw_pitch_only=True):
     settings = yaml.safe_load((run / "pivot_params.yaml").read_text())["fixed_params"]
-    env = dict(env, FOV_OPT_YAW_PITCH_ONLY="1", FOV_OPT_OCCLUSION_BACKEND=backend)
+    env = dict(env, FOV_OPT_YAW_PITCH_ONLY=str(int(yaw_pitch_only)), FOV_OPT_OCCLUSION_BACKEND=backend)
     env.update({"FOV_OPT_" + key.upper(): str(value) for key, value in settings.items()})
     if backend == "depthmap":
         env["FOV_OPT_VISIBILITY_DEPTHMAP_PATH"] = str(DATA / "warehouse_depth_and_landmarks/depthmap.proto")
@@ -71,8 +71,9 @@ def pivot(run, paths, backend, env):
         (source / name).mkdir()
         requests.append(f"JOB\t{source}\t{source / name}\t0\t{run / 'pivot_landmarks/points3D.txt'}\n")
     log = run.parent / "logs" / (run.name + "-" + name + ".log")
+    binary = REPO / ".actloc/bin/pivot_pointing" if yaw_pitch_only else Path(os.environ["FOV_MANIFOLD_BIN"])
     with log.open("w") as stream:
-        result = subprocess.run([REPO / ".actloc/bin/pivot_pointing", "--server"], env=env,
+        result = subprocess.run([binary, "--server"], env=env,
                                 input="".join(requests)+"EXIT\n", stdout=subprocess.PIPE,
                                 stderr=stream, text=True, check=True)
     if result.stdout.count("RESULT\t0\t") != len(paths):
@@ -83,11 +84,12 @@ def pivot(run, paths, backend, env):
         cols = [0, 4, 8, 12]
         np.testing.assert_allclose(planned[:, cols], initial[:, cols], rtol=0, atol=1e-5)
         # The native writer rounds poses. Preserve input timestamps and centers exactly.
-        angles.save(source / name, initial, angles.extract(planned))
+        if yaw_pitch_only:
+            angles.save(source / name, initial, angles.extract(planned))
     print(run.name, name, "complete", flush=True)
 
 
-def learned(run, paths, model, backend):
+def learned(run, paths, model, backend, variants=("actloc", "actloc_single")):
     device = torch.device("cpu")
     scene, stats = actloc.load_scene(run, "planner")
     for source in paths:
@@ -100,6 +102,8 @@ def learned(run, paths, model, backend):
         if scores.shape != (100, 6, 18):
             raise ValueError("Expected 108 ActLoc directions per sample")
         for name, penalty in (("actloc", 0.02), ("actloc_single", 0.)):
+            if name not in variants:
+                continue
             meta = dict(stats, dataset=run.name.split("_", 1)[1], revision=actloc.REVISION,
                         checkpoint_sha256=actloc.WEIGHTS, device="cpu", dtype="torch.float32",
                         landmarks="planner", empty="hold", penalty=penalty, initial_cell=seed)
@@ -111,6 +115,16 @@ def learned(run, paths, model, backend):
             native = np.loadtxt(folder / "stamped_Twc.txt")[:, 1:].reshape(-1, 4, 4)
             np.testing.assert_allclose(native[:, :3, :3], angles.rotations(selected), atol=2e-6, rtol=0)
             angles.save(folder, raw, selected)
+
+
+def load_actloc():
+    checkpoint = actloc.check_release(RELEASE)
+    sys.path.insert(0, str(RELEASE))
+    torch.set_num_threads(3)
+    backend = actloc.import_cpu_model()
+    logging.getLogger().setLevel(logging.ERROR)
+    model = backend.load_model(str(checkpoint), torch.device("cpu")).to(dtype=torch.float32)
+    return model, backend
 
 
 def main():
@@ -134,12 +148,7 @@ def main():
                 # Both localization frontends evaluate the same precomputed GP-D field.
                 shutil.copytree(source / "fif_pointing",
                                 root / ("superpoint_" + ds) / "traj_opt_xyz" / path / "fif_pointing")
-    checkpoint = actloc.check_release(RELEASE)
-    sys.path.insert(0, str(RELEASE))
-    torch.set_num_threads(3)
-    backend = actloc.import_cpu_model()
-    logging.getLogger().setLevel(logging.ERROR)
-    model = backend.load_model(str(checkpoint), torch.device("cpu")).to(dtype=torch.float32)
+    model, backend = load_actloc()
     for ds in MAPS:
         for feature in FEATURES:
             run = root / (feature + "_" + ds)

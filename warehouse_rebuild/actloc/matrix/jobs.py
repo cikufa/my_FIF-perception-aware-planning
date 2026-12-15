@@ -48,9 +48,18 @@ def check_plan(folder):
     common = run.parent / "sift_r1_a30/traj_opt" / folder.parents[1].name / source.name
     if (common / "stamped_Twc.txt").read_bytes() != (source / "stamped_Twc.txt").read_bytes():
         raise ValueError("Source camera paths changed")
+    if folder.name in ("fif_gp_det", "fif_gp_det_pitch"):
+        # The joint planner solves xyz as well. Pair by time and verify its
+        # own camera transforms rather than imposing the fixed lens centers.
+        ue, axes = compare.check_poses(folder, folder)
+        np.testing.assert_allclose(np.loadtxt(folder / "stamped_Twc.txt", usecols=0),
+                                   np.loadtxt(common / "stamped_Twc.txt", usecols=0),
+                                   atol=1e-9, rtol=0)
+        return ue, compare.motion(axes)
     ue, axes = compare.check_poses(source, folder)
     np.testing.assert_array_equal(ue[:, 0], np.arange(100))
-    if pointing_config(run.parent):
+    config = pointing_config(run.parent)
+    if config and not (config.get("pivot_mode") == "native" and folder.name.startswith("optimized_")):
         raw = np.loadtxt(source / "stamped_Twc.txt")
         planned = np.loadtxt(folder / "stamped_Twc.txt")
         cols = [0, 4, 8, 12]

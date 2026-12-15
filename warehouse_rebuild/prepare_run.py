@@ -71,11 +71,43 @@ def write_planner_landmarks(map_points, sparse_points, output, expected):
     return count
 
 
-def plan_selection(path, catalogue, names, variations, suffix):
+def plan_selection(path, catalogue, names, variations, suffix, base_dir=None):
     write_yaml(path, {"all": {
-        "base": {str(catalogue / (name + suffix + ".yaml")): name for name in names},
+        "base": {str((base_dir or catalogue) / (name + suffix + ".yaml")): name for name in names},
         "var": [str(catalogue / "variations" / (method + ".yaml")) for method in variations],
     }})
+
+
+def joint_selection(run, catalogue, names, variations, camera_pitch, force_joint=False):
+    """Keep generated bases separate from the original method variations."""
+    path = run / "plan_variants.yaml"
+    if not camera_pitch and not force_joint:
+        plan_selection(path, catalogue, names, variations, "_base")
+        return
+    local_catalogue = run / "planner_inputs"
+    local_catalogue.mkdir()
+    suffix = "_yaw_pitch" if camera_pitch else "_joint"
+    for name in names:
+        base = read_yaml(catalogue / (name + "_base.yaml"))
+        if force_joint and base["ceres_opt_type"] != "Joint":
+            # Left's legacy base is position-only. For explicit GP-D requests
+            # use the same joint costs as the other routes, retaining Left's geometry.
+            if name != "warehouse_left":
+                raise ValueError("Unexpected joint planning mode for " + name)
+            template = read_yaml(catalogue / "warehouse_mid_base.yaml")
+            base["ceres_opt_type"] = "Joint"
+            base["ceres_cost"] = template["ceres_cost"]
+            base.pop("save_traj_abs_dir", None)
+        if camera_pitch:
+            base["ceres_opt_type"] = "JointYawPitch"
+            yaw_weight = next((entry["YawDynamic"] for entry in base["ceres_cost"]
+                               if "YawDynamic" in entry), 2.0)
+            base["ceres_cost"].append({"PitchDynamic": yaw_weight})
+            for waypoint in base["waypoints"]:
+                if len(waypoint) == 4:
+                    waypoint.append(0.0)
+        write_yaml(local_catalogue / (name + suffix + ".yaml"), base)
+    plan_selection(path, catalogue, names, variations, suffix, base_dir=local_catalogue)
 
 
 def main():
@@ -155,22 +187,8 @@ def main():
     ])
     write_yaml(run / "trajopt_pipeline.yaml", cfg)
     plan_selection(run / "plan_xyz.yaml", catalogue, names, ["none"], "_xyz_only")
-    plan_selection(run / "plan_variants.yaml", catalogue, names, variations, "_base")
-
+    joint_selection(run, catalogue, names, variations, args.camera_pitch)
     if args.camera_pitch:
-        local_catalogue = run / "planner_inputs"
-        local_catalogue.mkdir()
-        for name in names:
-            base = read_yaml(catalogue / (name + "_base.yaml"))
-            base["ceres_opt_type"] = "JointYawPitch"
-            yaw_weight = next((entry["YawDynamic"] for entry in base["ceres_cost"]
-                               if "YawDynamic" in entry), 2.0)
-            base["ceres_cost"].append({"PitchDynamic": yaw_weight})
-            for waypoint in base["waypoints"]:
-                if len(waypoint) == 4:
-                    waypoint.append(0.0)
-            write_yaml(local_catalogue / (name + "_yaw_pitch.yaml"), base)
-        plan_selection(run / "plan_variants.yaml", local_catalogue, names, variations, "_yaw_pitch")
         cfg["planner_orientation"] = "body_yaw_camera_pitch"
         write_yaml(run / "trajopt_pipeline.yaml", cfg)
 

@@ -1,4 +1,4 @@
-"""Use one existing UnrealCV renderer and the warehouse SIFT localization pipeline."""
+"""Use one existing UnrealCV renderer and the selected warehouse localization pipeline."""
 import argparse
 import json
 import os
@@ -54,12 +54,14 @@ def main():
     paths = json.loads((root / "jobs.json").read_text())
     if args.jobs is not None:
         paths = [paths[i] for i in sorted(set(args.jobs))]
-    matrix_eval.feature = "sift"
     # Original stages remain ordered: capture, feature extraction, matching,
     # fixed-reference registration, then pose-error scoring. No worker starts,
     # restarts, or modifies the renderer.
     for path in paths:
         folder = root / path
+        matrix_eval.feature = folder.parents[3].name.split("_", 1)[0]
+        if matrix_eval.feature not in jobs.FEATURES:
+            raise ValueError("Unknown localization pipeline in " + path)
         if not (folder / "checked.json").exists():
             print("Capture", jobs.key(folder), flush=True)
             capture(folder, args.port, args.sleep)

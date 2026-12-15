@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Compare warehouse results at matching camera centers and timestamps.
+"""Compare warehouse results at matching timestamps and measure joint path offsets.
 
 Pass one or more matrix roots. By default compare PIVOT with all available
 methods in each group. --baselines selects method folder names, for example
-pc_trace pc_logdet actloc actloc_single fif_pointing. Use --pivot optimized_depthmap
+pc_trace pc_logdet actloc actloc_single fif_pointing fif_gp_det fif_gp_det_pitch. Use --pivot optimized_depthmap
 for older matrices. Use --plans-only before running localization.
 """
 import argparse
@@ -16,6 +16,9 @@ import sys
 
 import numpy as np
 
+JOINT = ("fif_gp_det", "fif_gp_det_pitch")
+BASELINES = (*JOINT, "fif_pointing", "actloc", "pc_trace", "pc_logdet")
+
 
 def write(path, records):
     with path.open("w", newline="") as stream:
@@ -25,7 +28,10 @@ def write(path, records):
 
 
 def timings(folder):
-    result = dict(prefilter_ms="", cache_ms="", preprocess_ms="", optimization_ms="",
+    # A recaptured batch can link to its original planning directory.
+    folder = (folder / "stamped_Twc.txt").resolve().parent
+    result = dict(solver_ms="", gradient_ms="", logger_ms="", preprocess_inference_ms="",
+                  prefilter_ms="", cache_ms="", preprocess_ms="", optimization_ms="",
                   total_ms="", process_ms="")
     path = folder / "optimization_timing.csv"
     if path.exists():
@@ -40,7 +46,18 @@ def timings(folder):
             result["process_ms"] = 1000 * json.loads((folder / "settings.json").read_text())["process_s"]
     for name in ("actloc.json", "fif.json"):
         if (folder / name).exists():
-            result["total_ms"] = 1000 * json.loads((folder / name).read_text())["pointing_s"]
+            info = json.loads((folder / name).read_text())
+            result["total_ms"] = 1000 * info["pointing_s"]
+            if "preprocess_inference_s" in info:
+                result["preprocess_inference_ms"] = 1000 * info["preprocess_inference_s"]
+    solver = folder / "ceres_summary.yaml"
+    if solver.exists() and folder.name in JOINT:
+        import yaml
+        timing = yaml.safe_load(solver.read_text())
+        for name, key in (("solver_ms", "total_time"), ("gradient_ms", "time_grad_eval"),
+                          ("logger_ms", "custom_logger_time")):
+            if key in timing:
+                result[name] = 1000 * timing[key]
     return result
 
 
@@ -75,13 +92,18 @@ def summarize(folder, group, reference, plans_only):
         raise ValueError("Invalid trajectory in " + str(folder))
     np.testing.assert_allclose(raw[:, 0], reference[:, 0], rtol=0, atol=1e-9)
     cols = [4, 8, 12]
-    np.testing.assert_allclose(raw[:, cols], reference[:, cols], rtol=0, atol=1e-5)
+    joint = folder.name in JOINT
+    if not joint:
+        np.testing.assert_allclose(raw[:, cols], reference[:, cols], rtol=0, atol=1e-5)
+    separation = np.linalg.norm(raw[:, cols] - reference[:, cols], axis=1)
     axes = raw[:, [3, 7, 11]]
     norm = np.linalg.norm(axes, axis=1)
     np.testing.assert_allclose(norm, 1, atol=1e-5, rtol=0)
     axes /= norm[:, None]
     step = np.degrees(np.arccos(np.clip((axes[1:]*axes[:-1]).sum(axis=1), -1, 1)))
-    info = dict(features=group[0], dataset=group[1], route=group[2], method=folder.name)
+    info = dict(features=group[0], dataset=group[1], route=group[2], method=folder.name,
+                comparison="whole_trajectory" if joint else "fixed_center",
+                source=str(folder.absolute()))
     visible = [""] * len(raw)
     path = folder / "waypoints.csv"
     if path.exists():
@@ -90,7 +112,8 @@ def summarize(folder, group, reference, plans_only):
         if [int(r["sample"]) for r in rows] != list(range(len(raw))):
             raise ValueError("Waypoint ledger mismatch in " + str(folder))
         visible = [int(r["visible"]) for r in rows]
-    summary = dict(**info, total=len(raw), mean_visible=mean(visible), mean_step_deg=mean(step),
+    summary = dict(**info, total=len(raw), mean_separation_m=float(separation.mean()),
+                   max_separation_m=float(separation.max()), mean_visible=mean(visible), mean_step_deg=mean(step),
                    max_step_deg=float(step.max()), total_step_deg=float(step.sum()), **timings(folder))
     if plans_only:
         return summary, []
@@ -108,13 +131,21 @@ def summarize(folder, group, reference, plans_only):
     if not np.array_equal(~valid, np.isnan(te) & np.isnan(re)):
         raise ValueError("Invalid failure markers")
     matches = inliers(folder, names, valid)
-    summary.update(registered=int(valid.sum()), recall=float(valid.mean()),
+    summary.update(registered=int(valid.sum()), failed=int((~valid).sum()),
+                   failure_rate=float((~valid).mean()), recall=float(valid.mean()),
                    success_0_1m_1deg=float(((te < .1) & (re < 1)).mean()),
+                   success_0_25m_2deg=float(((te < .25) & (re < 2)).mean()),
+                   success_0_5m_5deg=float(((te < .5) & (re < 5)).mean()),
                    success_5m_10deg=float(((te < 5) & (re < 10)).mean()),
                    mean_translation_m=mean(te[valid].tolist()), mean_rotation_deg=mean(re[valid].tolist()),
                    mean_inliers=mean(matches),
                    registered_mean_inliers=mean([m for m, ok in zip(matches, valid) if ok]))
-    queries = [dict(**info, sample=i, time_s=t, registered=int(valid[i]), translation_m=te[i],
+    for metric, values in (("translation_m", te[valid]), ("rotation_deg", re[valid])):
+        summary["median_" + metric] = float(np.median(values)) if len(values) else ""
+        summary["p95_" + metric] = float(np.percentile(values, 95)) if len(values) else ""
+        summary["rmse_" + metric] = float(np.sqrt(np.mean(values**2))) if len(values) else ""
+    queries = [dict(**info, sample=i, time_s=t, separation_m=separation[i],
+                    registered=int(valid[i]), translation_m=te[i],
                     rotation_deg=re[i], inliers=matches[i], visible=visible[i],
                     step_deg=step[i-1] if i else "") for i, t in enumerate(raw[:, 0])]
     return summary, queries
@@ -124,13 +155,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("roots", nargs="+", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--pivot", default="pivot")
+    parser.add_argument("--pivot")
     parser.add_argument("--baselines", nargs="+", help="Folder names or all (default)")
     parser.add_argument("--datasets", nargs="+")
-    parser.add_argument("--features", nargs="+", default=["sift"])
+    parser.add_argument("--features", nargs="+")
     parser.add_argument("--routes", nargs="+", help="Route suffixes, e.g. mid top")
     parser.add_argument("--plans-only", action="store_true")
     args = parser.parse_args()
+    if len(args.roots) == 1 and (args.roots[0] / "experiment.json").exists():
+        config = json.loads((args.roots[0] / "experiment.json").read_text())
+        if args.pivot is None:
+            args.pivot = config["pivot"]
+        if args.baselines is None:
+            args.baselines = config["baselines"]
+        if not args.features:
+            args.features = config["features"]
+        if not args.datasets:
+            args.datasets = config["datasets"]
+        if not args.routes:
+            args.routes = config["routes"]
+    args.pivot = args.pivot or "pivot"
+    args.features = args.features or ["sift"]
     if args.baselines == ["all"]:
         args.baselines = None
     groups = defaultdict(dict)
@@ -150,9 +195,17 @@ def main():
             if folder.name in methods:
                 parser.error(f"Duplicate {folder.name} in {methods[folder.name]} and {folder}")
             methods[folder.name] = folder
+    if args.datasets and args.routes:
+        for feature in args.features:
+            for ds in args.datasets:
+                for route in args.routes:
+                    if args.pivot not in groups.get((feature, ds, route), {}):
+                        parser.error(f"Missing {args.pivot} for {feature} {ds} {route}")
     summaries, queries = [], []
     for group, methods in sorted(groups.items()):
         if args.pivot not in methods:
+            if args.baselines:
+                parser.error(f"Missing {args.pivot} for {group}")
             continue
         selected = args.baselines or sorted(set(methods) - {args.pivot})
         if not selected or args.pivot in selected or len(selected) != len(set(selected)):
@@ -161,7 +214,7 @@ def main():
         if missing:
             parser.error(f"Missing {sorted(missing)} for {group}")
         reference = np.loadtxt(methods[args.pivot] / "stamped_Twc.txt", ndmin=2)
-        if len(reference) < 2 or np.any(np.diff(reference[:, 0]) <= 0):
+        if len(reference) < 2 or not np.isfinite(reference).all() or np.any(np.diff(reference[:, 0]) <= 0):
             raise ValueError(f"Invalid reference times for {group}")
         for name in [args.pivot, *selected]:
             summary, rows = summarize(methods[name], group, reference, args.plans_only)
