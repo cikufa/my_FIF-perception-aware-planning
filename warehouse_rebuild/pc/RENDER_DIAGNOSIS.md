@@ -65,3 +65,27 @@ Some images in that run were selectively recaptured by the previous worker.
 They should remain diagnostic artifacts. A fresh run is required for a comparison
 using the corrected capture procedure. Full localization was not restarted during
 this diagnosis.
+
+## Single-instance full-route check
+
+In the fresh `pc-mid-sequential` run, the first engine exited with SIGSEGV when
+moving to the first R1 PIVOT pose. Its crash stack starts in Mesa's
+`swrast_dri.so` during UE's OpenGL indexed mesh draw. It produced no query PNG.
+A single llvmpipe instance with `RENDER_THREADS=0` passed that pose and returned
+91 nonuniform PNGs. At zero-based frame 91 it returned a 640 × 480 PNG with
+zero in every RGB channel and 255 in alpha. Strict capture saved it and stopped.
+
+While the camera remained at that pose, the engine reported the requested
+Unreal coordinates and rotation to its reporting precision. The viewport
+contained the warehouse, and a depth query contained geometry spanning 0.164
+to 42.188 in the returned depth units. After resizing the viewport for this
+diagnostic, its RGB correlation with the earlier valid PNG at the exact pose
+was 0.9905. The original black lit PNG was retained. The diagnostic viewport
+is in `pc-mid-sequential/logs/r1-pivot-00091-viewport.png`.
+
+The shipped binary's `UGTCaptureComponent::CapturePng` reads the offscreen
+render target with `FRenderTarget::ReadPixels`. The readable UnrealCV 0.3.10
+source also shows that path. The observations isolate a failure in the lit
+image delivered for this query. They do not identify the internal cause or
+establish that the earlier Mesa crash caused the black frame. A single renderer
+reduces concurrency and still exhibits the failure.

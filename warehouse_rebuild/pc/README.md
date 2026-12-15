@@ -173,5 +173,29 @@ taskset -c 20 env OPENBLAS_NUM_THREADS=1 .actloc/venv/bin/python \
   warehouse_rebuild/pc/results/sequential/timings.csv --repeats 10
 ```
 
+### Mid route planning measurements
+
+Each row covers 100 poses. Times are per-stage medians in milliseconds over ten
+repeats. Preprocessing includes occlusion filtering and cache construction.
+Optimization includes ranking all six candidates and running three starts.
+The final two columns give the mean number of retained landmarks inside the
+planner cone and the mean change in optical axis between successive poses.
+The [planning CSV](results/sequential/planning.csv) also contains the full
+single-invocation wall time and maximum and total angular motion.
+
+| Map | Objective | Preprocess ms | Cache ms | Optimize ms | Total ms | Visible | Step ° |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1-a30 | PIVOT | 12.15 | 0.55 | 25.79 | 37.96 | 84.29 | 5.46 |
+| R1-a30 | PC-Trace | 11.42 | 1.07 | 23.06 | 34.47 | 79.87 | 6.31 |
+| R1-a30 | PC-LogDet | 13.60 | 1.92 | 126.34 | 139.96 | 78.02 | 12.61 |
+| R2-a20 | PIVOT | 27.91 | 1.13 | 53.95 | 82.26 | 97.35 | 13.58 |
+| R2-a20 | PC-Trace | 30.32 | 2.69 | 56.43 | 86.59 | 89.36 | 15.31 |
+| R2-a20 | PC-LogDet | 34.14 | 6.22 | 278.81 | 312.91 | 78.09 | 16.06 |
+
+The timed planner process used one virtual CPU and a resident depth map while
+the single-instance renderer was active. Each total is the median of the ten
+per-trial totals. The fixed-path plan archive for the fresh run is byte-identical
+to the pilot's [plans.npz](results/plans.npz).
+
 Rendering diagnosis and the bounded reproduction results are recorded in
 [RENDER_DIAGNOSIS.md](RENDER_DIAGNOSIS.md).
