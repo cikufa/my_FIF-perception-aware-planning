@@ -2,8 +2,12 @@
 
 PC-Trace and PC-LogDet maximize soft-visible bearing Fisher information on the
 saved PIVOT translation path. These are controlled soft-visibility adaptations
-of the point-cloud Fisher baselines. The original FIF experiment also optimized
-translation and heading, so its reported results describe a different experiment.
+of the point-cloud Fisher baselines. FIF uses the exact camera visibility test
+for its point-cloud reference. Its trajectory experiment optimizes a 4-DoF
+position and yaw polynomial with dynamics, collision and information-potential
+costs. Here the objective is a sum of per-waypoint traces or regularized
+log-determinants. Regularization affects weakly observed directions, and summing
+log-determinants weights waypoints differently from summing determinants.
 
 ## Mathematical conventions
 
@@ -26,7 +30,12 @@ uses PIVOT's additional distance heuristic.
 
 Visibility is `sigmoid(ks * (c.dot(k) - cos(alpha)))`. The world rotation ascent
 gradient uses `c.cross(k)`, with weight `trace(A)` or
-`trace(solve(F + epsilon*I, A))`. LogDet uses Cholesky for its value and solves.
+`trace(solve(F + epsilon*I, A))`. A left rotation increment gives
+`dc = delta.cross(c)`, hence `d(c.dot(k)) = delta.dot(c.cross(k))`.
+The log-determinant differential is `trace(solve(F + epsilon*I, dF))`.
+The planner converts the resulting world gradient to body coordinates for the
+native update, which converts the step back to world coordinates before left
+multiplication. LogDet uses Cholesky for its value and solves.
 Linearity allows three solves against the three derivatives of F instead of a
 solve for each point. No explicit inverse is formed. A failed factorization
 stops with an error. There is no silent change to epsilon.
@@ -43,6 +52,10 @@ build.sh extracts PIVOT revision f2e154b515f500d005be5571b56b9a1fa3c22d01 into
 staged warehouse libraries. The sibling PIVOT checkout and its original binary
 are preserved. With PC_METHOD unset the patched code calls the native optimizer.
 
+On the R1 Mid path, running the comparison binary with PC_METHOD unset produced
+byte-identical standard and Unreal pose ledgers and retained landmark indices to
+the installed native planner. Both binaries wrote the same timing column names.
+
 The comparison mode uses native SO(3) updates, adaptive step clipping, fixed
 endpoints, point selection and depth-map occlusion filtering. It adds the six
 octahedral candidate directions and three starts from PIVOT's single-pose code
@@ -56,7 +69,9 @@ trajectory optimizer had one initialization and no objective stopping test.
 Trace gradients are normalized by the sum of cached traces, LogDet by six,
 and PIVOT by point count. They share native step limits and adaptation.
 
-The primary comparison requires lambda=0 and one constant FoV stage. Settings
+The primary comparison requires lambda=0 and one constant FoV stage. The
+planner cone half-angle is 30° for R1 and 20° for R2. All images use the
+reference calibration at 640 × 480 with a 90° horizontal FoV. Settings
 are recorded per batch. Native PIVOT has no mechanical yaw/pitch or rate bound
 in this SO(3) path. The comparison therefore adds no actuator constraint.
 Export assigns a common zero-roll convention to the optimized optical axes,
@@ -140,10 +155,23 @@ Initial optimization times, including all starts, were 22.54/22.55/75.88 ms
 for PIVOT/Trace/LogDet on R1 and 50.68/49.95/162.70 ms on R2. Initial cache
 construction took 0.48/1.09/1.69 ms on R1 and 1.08/2.44/5.13 ms on R2.
 Occlusion filtering took approximately 10 ms and 24 ms respectively. These are
-single measurements. Model/depth loading and process startup are separately
-recorded in settings.json process_s, approximately 3.1 seconds per batch. They
-are excluded from native total_measured_ms. benchmark.py can repeat the planning
-stages with a resident depth map, but that benchmark has not been run.
+single measurements. The complete planner invocation, including model and depth
+loading, is separately recorded in settings.json process_s, approximately
+3.1 seconds per pilot batch. Native total_measured_ms covers occlusion filtering,
+objective-cache construction, candidate ranking and optimization across all starts.
+
+The fresh run is `act_map_exp/trace_actloc/pc-mid-sequential`. Ten timed repeats
+per batch, after one warm-up in each planner process, are recorded in
+[timings.csv](results/sequential/timings.csv). Each repeat checks the original
+per-waypoint scores, winning starts, evaluations and retained landmark indices
+byte for byte, and compares the optical axes numerically. Run the benchmark on
+this VM with the following command.
+
+```bash
+taskset -c 20 env OPENBLAS_NUM_THREADS=1 .actloc/venv/bin/python \
+  warehouse_rebuild/pc/benchmark.py act_map_exp/trace_actloc/pc-mid-sequential \
+  warehouse_rebuild/pc/results/sequential/timings.csv --repeats 10
+```
 
 Rendering diagnosis and the bounded reproduction results are recorded in
 [RENDER_DIAGNOSIS.md](RENDER_DIAGNOSIS.md).

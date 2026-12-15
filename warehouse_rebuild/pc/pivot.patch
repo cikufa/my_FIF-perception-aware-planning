@@ -32,9 +32,13 @@
 @@ -705,1 +713,1 @@
 -	const double total_measured_ms = occlusion_prefilter_ms + optimization_core_ms;
 +	const double total_measured_ms = occlusion_prefilter_ms + cache_ms + optimization_core_ms;
-@@ -719,1 +727,1 @@
+@@ -719,1 +727,3 @@
 -		               "depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend\n";
-+		               "depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend,cache_ms\n";
-@@ -726,1 +734,1 @@
++		               "depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend";
++		if (!method.empty()) timing_file << ",cache_ms";
++		timing_file << "\n";
+@@ -726,1 +736,3 @@
 -		            << prefilter_backend << "\n";
-+		            << prefilter_backend << "," << cache_ms << "\n";
++		            << prefilter_backend;
++		if (!method.empty()) timing_file << "," << cache_ms;
++		timing_file << "\n";

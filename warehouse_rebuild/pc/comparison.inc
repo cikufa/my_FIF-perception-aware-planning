@@ -59,15 +59,19 @@ public:
         for (size_t i = 0; i < trajectory.size(); ++i) {
             caches.emplace_back(method, GetKsForIteration(0), GetVisibilityAlpha(0), epsilon);
             auto& data = caches.back();
-            const auto stats = compute_pose_point_scan_stats(i, {});
-            const float span = std::max(1e-6f, stats.furthest - stats.closest);
+            float nearest = 0.f, span = 1.f;
+            if (method == pc::Method::Pivot) {
+                const auto stats = compute_pose_point_scan_stats(i, {});
+                nearest = stats.closest;
+                span = std::max(1e-6f, stats.furthest - nearest);
+            }
             const auto x = trajectory[i].get_position();
             pc::Vec centroid = pc::Vec::Zero();
             for_each_pose_point(i, {}, {}, [&](size_t j, const Eigen::Vector3f& offset,
                                                 float range, const Eigen::Vector3f&, float) {
                 centroid += offset.cast<double>();
-                data.add(pointcloud_[j].cast<double>(), x.cast<double>(), sigma,
-                         1.f - (range - stats.closest) / span);
+                const float pivot_weight = method == pc::Method::Pivot ? 1.f - (range - nearest) / span : 0.f;
+                data.add(pointcloud_[j].cast<double>(), x.cast<double>(), sigma, pivot_weight);
             });
             // PIVOT monte_carlo.h octahedron, with retained landmarks at this pose.
             if (centroid.norm() < 1e-6) centroid = trajectory[i].get_rotation().col(2).cast<double>();

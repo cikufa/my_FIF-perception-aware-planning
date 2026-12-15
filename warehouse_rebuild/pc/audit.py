@@ -109,7 +109,11 @@ def audit(root, output, localization):
                     if (camera.model, camera.width, camera.height) != ("PINHOLE", 640, 480):
                         raise ValueError("Unexpected registered camera")
                     np.testing.assert_allclose(camera.params, [320, 320, 320, 240], rtol=0, atol=1e-8)
-            checks[key].update(details, recaptured=json.loads((folder / "quality.json").read_text())["uniform"])
+            checks[key].update(details)
+            # Only the legacy worker produced a per-frame recovery ledger.
+            quality = folder / "quality.json"
+            if quality.exists():
+                checks[key]["recaptured"] = json.loads(quality.read_text())["uniform"]
             estimates[key+"-Twc"] = est
             estimates[key+"-truth-Tcw"] = truth
     if localization:
