@@ -1,0 +1,149 @@
+# Point-cloud Fisher objectives at fixed camera centers
+
+PC-Trace and PC-LogDet maximize soft-visible bearing Fisher information on the
+saved PIVOT translation path. These are controlled soft-visibility adaptations
+of the point-cloud Fisher baselines. The original FIF experiment also optimized
+translation and heading, so its reported results describe a different experiment.
+
+## Mathematical conventions
+
+The implementation follows FIF equations 10–15, available at
+<https://arxiv.org/pdf/2008.03324>. Camera poses are camera-to-world. The bearing
+measurement is `normalize(Rcw * (p - x))`. The perturbation is left multiplication
+of `Twc` by a global SE(3) increment, with translation coordinates first. Its
+Jacobian is
+
+```
+J = (I / range - pc * pc.T / range**3) * Rcw * [-I, skew(p_world)]
+A = J.T * J / sigma**2
+```
+
+In particular, the skew matrix uses the world landmark position. Replacing it
+with `p - x` changes the perturbation convention. Isotropic bearing noise makes
+`A` independent of camera rotation at a fixed translation. Trace uses the exact
+scalar `trace(A)` cache. LogDet caches the full 6 by 6 matrix. Neither PC method
+uses PIVOT's additional distance heuristic.
+
+Visibility is `sigmoid(ks * (c.dot(k) - cos(alpha)))`. The world rotation ascent
+gradient uses `c.cross(k)`, with weight `trace(A)` or
+`trace(solve(F + epsilon*I, A))`. LogDet uses Cholesky for its value and solves.
+Linearity allows three solves against the three derivatives of F instead of a
+solve for each point. No explicit inverse is formed. A failed factorization
+stops with an error. There is no silent change to epsilon.
+
+Defaults are sigma=1 and epsilon=1e-6. Both are configurable in plan.py. The
+regularization is expressed in the global, translation-first coordinates. The
+relative scale of translation, rotation, sigma and epsilon matters, particularly
+in weak geometry. Trace also depends on the selected global coordinate origin.
+
+## PIVOT integration and experiment choices
+
+build.sh extracts PIVOT revision f2e154b515f500d005be5571b56b9a1fa3c22d01 into
+`.actloc/pc`, applies pivot.patch, and builds a separate binary. It uses the
+staged warehouse libraries. The sibling PIVOT checkout and its original binary
+are preserved. With PC_METHOD unset the patched code calls the native optimizer.
+
+The comparison mode uses native SO(3) updates, adaptive step clipping, fixed
+endpoints, point selection and depth-map occlusion filtering. It adds the six
+octahedral candidate directions and three starts from PIVOT's single-pose code
+to all three trajectory objectives. Candidate ranking, best-iterate selection,
+restart selection and stopping use each method's own objective. A waypoint
+stops updating after three changes below relative tolerance 1e-9. A maximum of
+30 iterations per start is inherited from the warehouse configuration.
+
+This multistart trajectory mode is an explicit comparison adaptation. The native
+trajectory optimizer had one initialization and no objective stopping test.
+Trace gradients are normalized by the sum of cached traces, LogDet by six,
+and PIVOT by point count. They share native step limits and adaptation.
+
+The primary comparison requires lambda=0 and one constant FoV stage. Settings
+are recorded per batch. Native PIVOT has no mechanical yaw/pitch or rate bound
+in this SO(3) path. The comparison therefore adds no actuator constraint.
+Export assigns a common zero-roll convention to the optimized optical axes,
+and preserves the input double precision timestamps and camera centers.
+
+## Build and validate
+
+Run from the repository root on the configured warehouse VM.
+
+```bash
+bash warehouse_rebuild/pc/build.sh
+g++ -std=gnu++14 -O2 -isystem ../tools/bionic-root/usr/include/eigen3 \
+  warehouse_rebuild/pc/test_objective.cpp -o .actloc/pc/test_objective
+.actloc/pc/test_objective
+.actloc/venv/bin/python warehouse_rebuild/pc/test_capture.py
+```
+
+The objective checks compare the global bearing Jacobian with independent
+measurement finite differences, compare camera rotations, check trace/logdet
+against full matrix calculations, and check left and right SO(3) gradients.
+Empty, repeated and collinear configurations are covered. The capture check
+executes both the current script and the script from 6b586f0 with an instrumented
+client and compares every command, saved PNG, calibration row and ground-truth
+row. It also checks that strict mode saves a uniform frame once and stops.
+
+## Plan, capture and localize
+
+Choose a fresh output directory. Planning uses the existing matrix only as a
+source of frozen landmarks, settings, references and translation paths.
+
+```bash
+.actloc/venv/bin/python warehouse_rebuild/pc/plan.py \
+  act_map_exp/trace_actloc/pc-new --routes mid --sigma 1 --epsilon 1e-6 --starts 3
+.actloc/venv/bin/python warehouse_rebuild/pc/audit.py \
+  act_map_exp/trace_actloc/pc-new act_map_exp/trace_actloc/pc-new/report
+```
+
+Start one renderer using the existing warehouse runbook. Pass its port to the
+evaluator. The evaluator connects to that process and processes batches in order.
+It never starts or restarts an engine. Capture uses the original ordered location,
+rotation and PNG commands. The default delay is the original 0.3 seconds. Use
+`--sleep 2` to reproduce the settle delay used in the interrupted pilot.
+
+```bash
+bash warehouse_rebuild/pc/evaluate.sh act_map_exp/trace_actloc/pc-new --port 9000
+.actloc/venv/bin/python warehouse_rebuild/pc/audit.py \
+  act_map_exp/trace_actloc/pc-new act_map_exp/trace_actloc/pc-new/report --localization
+.actloc/venv/bin/python fov_opt/compare_baselines.py \
+  act_map_exp/trace_actloc/pc-new --baselines pc_trace pc_logdet \
+  --output act_map_exp/trace_actloc/pc-new/report
+```
+
+A uniform frame stops capture immediately and remains available in the failed
+capture directory. No frame is silently replaced. Existing captures are checked
+before registration. The original reference-based SIFT feature extraction,
+matching, fixed-model registration, calibration and scoring code are reused.
+The localization scripts were not modified for the Fisher objectives.
+
+The standalone comparison CLI is also committed on main. Omit --baselines or
+pass --baselines all to include available methods. Additional run roots may be
+supplied to include ActLoc or FIF plans. --plans-only works before localization.
+Older runs use --pivot optimized_depthmap. It rejects duplicate methods or
+mismatched timestamps/centers. Runtime boundaries in older metadata differ and
+must be considered when combining runs.
+
+## Saved pilot and limitations
+
+The interrupted pilot is `act_map_exp/trace_actloc/pc-mid`. It contains 100 Mid
+samples on each map for each objective. It is incomplete and contains selectively
+recaptured images from the previous worker. Preserve it as diagnostic evidence.
+Use a fresh run for a comparison with the corrected single-capture procedure.
+No final localization or recall claims can be made from this pilot.
+
+results/plans.npz and audit.json preserve the plans, waypoint scores and hashes.
+The maximum scaled score difference in the independent camera-frame audit was
+5.44e-7, with matching hard FoV counts for all 600 waypoints. Maximum scaled SO(3)
+gradient differences were 5.07e-9 for Trace and 3.82e-7 for LogDet. The global
+Jacobian and rotation-invariance checks were below 3e-10.
+
+Initial optimization times, including all starts, were 22.54/22.55/75.88 ms
+for PIVOT/Trace/LogDet on R1 and 50.68/49.95/162.70 ms on R2. Initial cache
+construction took 0.48/1.09/1.69 ms on R1 and 1.08/2.44/5.13 ms on R2.
+Occlusion filtering took approximately 10 ms and 24 ms respectively. These are
+single measurements. Model/depth loading and process startup are separately
+recorded in settings.json process_s, approximately 3.1 seconds per batch. They
+are excluded from native total_measured_ms. benchmark.py can repeat the planning
+stages with a resident depth map, but that benchmark has not been run.
+
+Rendering diagnosis and the bounded reproduction results are recorded in
+[RENDER_DIAGNOSIS.md](RENDER_DIAGNOSIS.md).

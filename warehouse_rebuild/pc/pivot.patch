@@ -1,0 +1,40 @@
+--- trajectory_optimizer_copy.h
++++ trajectory_optimizer_copy.h
+@@ -1,1 +1,2 @@
+-#ifndef _TRAJECTORYOPMANIFOLD_
++#ifndef _TRAJECTORYOPMANIFOLD_
++#include "objective.h"
+@@ -1201,1 +1202,2 @@
+-   void optimize(bool write_to_file){
++#include "comparison.inc"
++   void optimize(bool write_to_file){
+@@ -1280,1 +1282,2 @@
+-				FOV_Jacobian=calculate_FOV_jacobian_for_pose(pose_index, i);
++				FOV_Jacobian = caches.empty() ? calculate_FOV_jacobian_for_pose(pose_index, i)
++				                              : comparisonGradient(pose_index, true);
+--- trajectory_test.cpp
++++ trajectory_test.cpp
+@@ -700,3 +700,11 @@
+-	const auto optimize_start = std::chrono::steady_clock::now();
+-	traj_op.optimize(false);
+-	const auto optimize_end = std::chrono::steady_clock::now();
++	const auto method = ReadEnvString("PC_METHOD");
++	double cache_ms = 0;
++	if (!method.empty())
++		cache_ms = traj_op.prepareComparison(method, std::stod(ReadEnvString("PC_SIGMA")),
++		                                   std::stod(ReadEnvString("PC_EPSILON")));
++	const auto optimize_start = std::chrono::steady_clock::now();
++	if (method.empty()) traj_op.optimize(false);
++	else traj_op.compareStarts(std::stoi(ReadEnvString("PC_STARTS")));
++	const auto optimize_end = std::chrono::steady_clock::now();
++	if (!method.empty())
++		traj_op.writeComparison(JoinPath(job.output_dir, "waypoints.csv"));
+@@ -705,1 +713,1 @@
+-	const double total_measured_ms = occlusion_prefilter_ms + optimization_core_ms;
++	const double total_measured_ms = occlusion_prefilter_ms + cache_ms + optimization_core_ms;
+@@ -719,1 +727,1 @@
+-		               "depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend\n";
++		               "depthmap_prefilter_ms,occlusion_prefilter_ms,prefilter_backend,cache_ms\n";
+@@ -726,1 +734,1 @@
+-		            << prefilter_backend << "\n";
++		            << prefilter_backend << "," << cache_ms << "\n";

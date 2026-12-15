@@ -146,6 +146,8 @@ def main():
     parser.add_argument('--fov', type=float, default=90.0, help="Horizontal FOV in degrees")
     parser.add_argument('--save_dir', help="Output directory")
     parser.add_argument('--sleep', type=float, default=0.3, help="Delay after pose change")
+    parser.add_argument('--fail-on-uniform', action='store_true',
+                        help="Save the frame and ground truth, then stop if RGB is spatially uniform")
     args = parser.parse_args()
 
     # Setup output directory
@@ -186,8 +188,8 @@ def main():
 
             # Rest of your pose capture logic...
             pyr = [round(v, 2) for v in pyr]
-            location = " ".join(f"{value * 100:.6f}" for value in xyz)
-            rotation = " ".join(f"{value:.2f}" for value in pyr)
+            location = " ".join(str(value * 100) for value in xyz)
+            rotation = " ".join(str(value) for value in pyr)
             for command in (f"vset /camera/0/location {location}",
                             f"vset /camera/0/rotation {rotation}"):
                 response = client.request(command)
@@ -196,21 +198,15 @@ def main():
             print(xyz, "  , rot:  ",pyr)
             time.sleep(args.sleep)
 
-            for attempt in range(2):
-                img_data = client.request('vget /camera/0/lit png')
-                with Image.open(BytesIO(img_data)) as frame:
-                    if frame.size != (args.width, args.height):
-                        raise RuntimeError(
-                            f"UnrealCV returned {frame.size}; configured "
-                            f"{args.width}x{args.height} intrinsics")
-                    uniform = all(lo == hi for lo, hi in frame.convert("RGB").getextrema())
-                if not uniform:
-                    break
-                if attempt == 0:
-                    print(f"Uniform RGB at {img_name}; retrying the same pose once.")
-                    time.sleep(max(1.0, args.sleep))
-                else:
-                    print(f"Uniform RGB persisted at {img_name}; keeping the requested query.")
+            # One request per pose, as in 6b586f0. Validation never retries
+            # or replaces a frame based on image contents or localization.
+            img_data = client.request('vget /camera/0/lit png')
+            with Image.open(BytesIO(img_data)) as frame:
+                if frame.size != (args.width, args.height):
+                    raise RuntimeError(
+                        f"UnrealCV returned {frame.size}; configured "
+                        f"{args.width}x{args.height} intrinsics")
+                uniform = all(lo == hi for lo, hi in frame.convert("RGB").getextrema())
             with open(os.path.join(img_dir, img_name), 'wb') as f:
                 f.write(img_data)
    
@@ -219,6 +215,9 @@ def main():
 
             # Write quaternion + translation in COLMAP format
             pose_file.write(f"{img_name} {' '.join(map(str, poses_colmap))}\n")
+            if uniform and args.fail_on_uniform:
+                client.disconnect()
+                raise RuntimeError(f"Uniform RGB at {img_name}; saved for diagnosis. No retry performed.")
     
     client.disconnect()
 
