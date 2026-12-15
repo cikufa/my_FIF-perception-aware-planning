@@ -75,6 +75,26 @@ A single llvmpipe instance with `RENDER_THREADS=0` passed that pose and returned
 91 nonuniform PNGs. At zero-based frame 91 it returned a 640 × 480 PNG with
 zero in every RGB channel and 255 in alpha. Strict capture saved it and stopped.
 
+The commands below give the settings and output root used in this run.
+Planning requires a fresh directory. The renderer command ran in its own
+terminal using the diagnostic Xorg display described above.
+
+```bash
+run=act_map_exp/trace_actloc/pc-mid-sequential
+.actloc/venv/bin/python warehouse_rebuild/pc/plan.py "$run" \
+  --routes mid --sigma 1 --epsilon 1e-6 --starts 3
+DISPLAY=:92 XAUTHORITY=/tmp/pc-display-no-auth RENDER_THREADS=0 \
+  bash warehouse_rebuild/actloc/matrix/renderer.sh "$run" 9160
+```
+
+```bash
+run=act_map_exp/trace_actloc/pc-mid-sequential
+SIFT_THREADS=16 bash warehouse_rebuild/pc/evaluate.sh "$run" --port 9160 --sleep 0.3
+.actloc/venv/bin/python warehouse_rebuild/pc/audit.py "$run" "$run/report"
+.actloc/venv/bin/python fov_opt/compare_baselines.py "$run" --plans-only \
+  --baselines pc_trace pc_logdet --output "$run/report"
+```
+
 While the camera remained at that pose, the engine reported the requested
 Unreal coordinates and rotation to its reporting precision. The viewport
 contained the warehouse, and a depth query contained geometry spanning 0.164
