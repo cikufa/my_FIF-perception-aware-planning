@@ -1,55 +1,62 @@
 # PIVOT baseline comparisons
 
-The revision tests whether distance-weighted visibility gives competitive localization at lower planning cost for independently steerable cameras following a prescribed path. Joint planners answer a whole-trajectory question. No baseline has user sign-off for final reporting here.
+## Planning pipeline
 
-| Comparison | Implementation provenance in the FIF repository | Measured coverage | Open decision |
-|---|---|---|---|
-| [No Info smoke control](no-info/README.md) | Rebuild on `revbuild` | R1 Mid, five queries | Historical reproduction and full-planner scope |
-| [ActLoc](actloc/README.md) | `actloc`, matrix archive at `13ac338` | Seven routes, two maps, SIFT and SuperPoint, original and recaptured | Fair camera budget and timing boundaries |
-| [FIF decoupled](fif-decoupled/README.md) | FIF checkpoint 3 · `0c317cf` | GP-D pilot, seven routes, both maps, plans only | Check all six objectives with identical centers |
-| [Native joint FIF](fif-joint/README.md) | FIF checkpoint 1 · `3cb32d7` | GP-D pilot, R1 Mid, two localizers | Whole-trajectory claim and solver convergence |
-| [Joint FIF with pitch](fif-joint-pitch/README.md) | FIF checkpoint 2 · `1c77fe3` | GP-D pilot, R1 Mid, two localizers | Pitch feasibility, convergence and wider coverage |
-| [PC-Trace](pc-trace/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Complete single-capture localization |
-| [PC-LogDet](pc-logdet/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Same, confirm regularization |
+| Method | Geometry input | Feature / model input | Occlusion / FoV | Translation | Orientation optimizer | Objective | Pose constraints | Outputs |
+|---|---|---|---|---|---|---|---|---|
+| FIF joint | Waypoints, Voxblox ESDF, camera mount | COLMAP SIFT → GP / Quad field or occupancy landmarks | GP / Quad field lookup or native PC visibility | Joint polynomial xyz | Polynomial body yaw, Ceres L-BFGS | Position snap + yaw acceleration + ESDF + information potential | Fixed mount, body tilt from acceleration | Body and camera poses, cost trace, solver timing |
+| FIF joint + pitch | Same route, ESDF and mount | Same six FIF objectives | Same as joint | Joint polynomial xyz | Polynomial body yaw + independent quintic camera pitch, Ceres L-BFGS | Joint costs + pitch acceleration | Camera pitch about mount x-axis | Joint outputs + camera pitch profile |
+| FIF decoupled | ESDF → xyz path → fixed lens centers and times | Same six FIF objectives | Same field or native PC query at frozen centers | Position-only polynomial | Quintic yaw/pitch splines, L-BFGS-B | Path-length-weighted information potential + angular acceleration | Forward initialization, fixed end directions, zero roll | Camera poses, spline coefficients, threshold, missing samples, pointing time |
+| PIVOT native / yaw-pitch | ESDF → fixed lens centers and times | SfM planner xyz for selected frontend | Depth variant filters occluded points per center. No Depth uses all valid points. Soft cone in both | Position-only polynomial | SO(3) updates / yaw-pitch updates | Distance-weighted visibility + adjacent-view continuity | Forward initialization, fixed end directions, yaw-pitch mode fixes roll | Camera poses, retained indices for Depth, stage times |
+| PIVOT matched multistart | Same fixed path | Same planner xyz as matched PC | Shared depth mask + soft cone | Position-only polynomial | Rank 6 directions, 3 SO(3) starts | Distance-weighted visibility, continuity 0 | Fixed end directions, zero-roll export | Poses, visibility counts, scores, winning starts, stage times |
+| Matched PC-Trace | Same fixed path | SfM planner xyz, bearing noise σ = 1 | Same depth mask + soft cone | Position-only polynomial | Same multistart search | Trace of weighted bearing Fisher matrix | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
+| Matched PC-LogDet | Same fixed path | Same xyz and σ, ε = 10⁻⁶ | Same depth mask + soft cone | Position-only polynomial | Same multistart search | log det(F + εI), Cholesky solve | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
+| ActLoc Multi / Single | Same fixed path, 444 mapping poses | SfM xyz, RGB, reprojection errors, HM3D checkpoint | Error < 0.5 px, crop ±4 m xy / ±2 m z, learned view scores | Position-only polynomial | CPU inference, 6 × 18 yaw/pitch grid, 20° steps | Multi: score − 0.02 × grid displacement. Single: highest score | Zero roll, forward-grid prior in integrated harness, empty crop holds last cell | Poses, score grids, cell IDs, crop counts, fallback flags, pointing time |
+| No Info | Waypoints, Voxblox ESDF, camera mount | Mapping geometry for collision only | No information cost | Smoke: shared xyz. Full native: polynomial xyz | Smoke: copy xyz-only orientation. Full native: joint body yaw | Dynamics + clearance | Native mount | Poses, native solver summary for full solve |
 
-## Comparison and pipeline tables
+### Native FIF objectives in all three modes
 
-The planned warehouse benchmark uses nine routes on both maps. The available localization archive covers seven routes for ActLoc and one for joint FIF. The tables below describe what each comparison measures. The detailed baseline pages give the archived values and the decisions that still affect reporting.
+| Objective | Landmark source | Offline information representation | Online visibility / occlusion | Online score |
+|---|---|---|---|---|
+| GP-T / GP-D | Released COLMAP SIFT map | Build GP trace / GP information layer | Interpolate saved field at camera pose, GP FoV approximation | Trace / log-determinant potential |
+| Quad-T / Quad-D | Released COLMAP SIFT map | Build quadratic trace / information layer | Interpolate saved field, quadratic FoV approximation | Trace / log-determinant potential |
+| PC-T / PC-D | SIFT occupancy landmarks + view directions | Occupancy layer, depth grid, camera calibration | Per-pose depth occlusion, distance, viewing direction and pinhole FoV filters | Direct bearing Fisher trace / log-determinant potential |
 
-| Comparison with PIVOT | Inputs and planning pipeline | Shared stages and isolated change | Output, evidence and reporting decision |
-|---|---|---|---|
-| Original joint FIF · 3cb32d7 | Route waypoints, Voxblox ESDF, camera mount and released SIFT representation. Ceres optimizes polynomial xyz and body yaw with motion, collision and information costs. | Same route task, calibration, timestamps and localizer. FIF chooses its own camera centers. | Whole-trajectory localization and solver time. GP-D has an R1 Mid pilot. Show center separation and convergence alongside errors. Review Left’s generated joint costs. |
-| Joint FIF with independent pitch · 1c77fe3 | Original joint inputs plus camera pitch in the polynomial and a pitch-acceleration penalty with the yaw weight. | Pair with original joint using the same objective, map, route, costs and solver budget. PIVOT supplies the reference trajectory. | Camera transforms, pitch profile, clearance, solver summary and registration. GP-D has an R1 Mid pilot. Check mount, feasibility and iteration cap before attributing a change to pitch. |
-| Decoupled FIF · GP-D prototype 0c317cf, expanded reader be5076e | Freeze xyz-only camera centers and times. Fit quintic yaw and pitch splines using angular acceleration and the selected information potential weighted by path length. | Match forward initialization, endpoints and centers to yaw/pitch PIVOT. Spline basis, native visibility model, objective and optimizer differ. | Pose trace, spline coefficients, threshold, missing samples, costs, iterations and pointing time. Archive contains GP-D plans. Localization and matched total time remain open. |
-| ActLoc Multi / Single · actloc, upstream 8614dc4 | Planner landmark xyz, RGB and errors plus 444 mapping poses. Filter, crop and score 108 directions with the HM3D checkpoint. Select with penalty 0.02 or 0. Empty crops hold the prior direction. | Shared centers, timestamps, frontend and localization map. The grid, motion prior, available cues and access to route lookahead differ from PIVOT. | Grid scores, point counts, chosen cells, poses and localization. Report transfer by map and frontend, capture sensitivity and empty-crop counts. Camera budget and timing boundaries need review. |
-| Matched PC-Trace · pc-trace-det | SIFT planner points, common depth prefilter and weighted bearing Fisher matrix. Optimize its trace with three starts and zero continuity. | Pair with multistart PIVOT using the same candidates, update, visibility mask, endpoints and stopping budget. Changes the score. | Objective, visible count, restart, evaluation count, angular motion and timings. R1/R2 Mid have archived planning data. Complete paired localization is pending after uniform frames. |
-| Matched PC-LogDet · pc-trace-det | Same points, visibility and search, with regularized log-determinant, ε = 10⁻⁶ and bearing noise σ = 1. | Same objective-isolation design as matched PC-Trace. Native FIF PC-D uses its own camera model and potential. | Same outputs as matched PC-Trace. Report warm pointing and cold process time separately. Confirm regularization, noise convention and capture health. |
-| No Info smoke · revbuild | Copied xyz-only poses supply the smoke control. PIVOT optimizes pointing along the same path with depth. | Five evenly spaced R1 Mid queries share centers and a frozen SIFT reference. The full native No Info planner would solve xyz and yaw. | Integration evidence. Each registered 2/5. An independent native solve is required for a whole-trajectory baseline claim. |
+GP and Quad reuse released fields. The exact occlusion settings used to build those files are unverified.
 
-### Environment, map provenance and localization
+## Timing boundaries
 
-| Input or stage | Producer, settings and consumer |
-|---|---|
-| Scene and camera | UZH RPG FIF release, synthetic NVIDIA Isaac warehouse rendered through UnrealCV. PINHOLE 640 × 480, fx = fy = 320, horizontal FoV 90°. The archived CPU runs used Ubuntu 18.04.6 in VirtualBox, i9-14900K guest identification, 30 logical CPUs and software rendering. |
-| Translation and collision | Released Voxblox ESDF in warehouse_voxblox/tsdf_esdf_max10.vxblx. The position-only polynomial planner consumes route waypoints and ESDF. At export, camera centers include the 0.3 m mount offset. |
-| Occlusion and information | The separate warehouse depth scan supplies warehouse_depth_and_landmarks/depthmap.proto. PIVOT Depth prefilters landmarks with that layer. Native PC uses occupancy landmarks with depth, camera and view filters. GP and Quad query released SIFT information or trace fields. Exact historical field-generation seeds are unknown. |
-| Maps | Both conditions use 444 mapping views. R1-a30 has 1,445 SIFT planner points and 1,462 reference points. R2-a20 has 3,470 and 3,504. SuperPoint uses maps triangulated at the fixed mapping poses with 5,924 and 16,772 points. Native FIF plans reuse the SIFT representation for both frontends. PIVOT’s R1/R2 optimizer half-cones are 30°/20°. |
-| Routes and sample unit | Mid, Top, Diagonal, Bottom, Left, Right, Side, Small U and Big U. Each route has 100 requested poses. Seven archived paths have saved xyz. Both U routes have position-only catalogue inputs and await generated paths. Pair fixed-center methods by map, route, frontend and sample. For joint methods pair by task and timestamp and measure center separation. |
-| PIVOT variants | Position-only path followed by continuous orientation optimization with distance-weighted landmark visibility. Native optimizes SO(3), yaw/pitch constrains roll, and matched multistart shares the PC candidate search. Record initialization, cone, continuity, depth setting and binary for each comparison. |
-| SIFT localization | Render query RGB and match CPU SIFT against all 444 frozen mapping views. Apply ratio/distance tests, cross-check and geometric verification. COLMAP image_registrator uses fixed intrinsics, 12 px absolute-pose threshold and at least ten inliers. |
-| SuperPoint localization | Extract grayscale SuperPoint descriptors. Match against the mapped references with mutual nearest neighbors at distance 0.7. Link reference observations to 3D tracks and deduplicate query-keypoint/landmark pairs. hloc and PyCOLMAP estimate pose with 12 px RANSAC and at least ten inliers. |
-| Scoring | Commanded camera poses supply render and scoring ground truth. Failed registration stays in the request denominator. Translation is camera-center distance in meters. Rotation is the full relative rotation angle in degrees. For each threshold pair, both errors must be strictly below their limits. |
-| Capture history | The original matrix allowed same-pose retries. The recapture archive replaced 1,284 fixed-center images plus 17 shared FIF images, affecting 1,318 scores among 11,600 requests. Use both versions for sensitivity. The sequential PC run stopped at uniform RGB. |
+**Offline** = once per map or pretrained model. **Online** = computation for a planning request, including full-route solvers. **Evaluation** = render and localize the planned poses.
 
-### Which timings and metrics can go in the paper?
+| Method | Offline preparation | Startup / load | Online translation | Online pointing or joint solve | Export | Implemented timing output |
+|---|---|---|---|---|---|---|
+| FIF joint / + pitch | SfM + ESDF + visibility assets; GP/Quad field build or PC occupancy preparation | ROS maps, solver, information threshold | Included in joint solve | Joint Ceres solve: dynamics + ESDF + field lookup or direct PC evaluation; pitch term in pitch mode | Sample trajectory and camera transforms | Ceres total, gradient evaluation, logger. Gradient and logger are within solver timing. Released field build time unavailable |
+| FIF decoupled | Same native FIF assets | Load field or PC inputs, calibrate threshold | Shared xyz solve once per route | Spline setup + angular optimization + final cost and coverage queries | Poses + spline coefficients | Pointing wall time through final query; setup/load, xyz and export outside timer |
+| PIVOT native / yaw-pitch | SfM + ESDF; depth grid for Depth | Binary, point list, depth layer if used | Shared xyz solve | Depth prefilter if selected + rotation optimization | Poses + visibility indices | Prefilter + optimization core = measured planning kernel |
+| PIVOT matched / PC-Trace / PC-LogDet | SfM + ESDF + depth grid | Binary, point list, depth layer | Shared xyz solve | Prefilter + cache (rays / scalar trace / 6 × 6 matrix) + optimization core (ranking, starts, selection) | Poses + waypoint ledger | Prefilter, cache, core, measured total and process wall. Process wall includes startup |
+| ActLoc Multi / Single | SfM + ESDF + pretrained HM3D model | Scene + checkpoint | Shared xyz solve | Crop / tokenize + network inference + cell selection | Poses + grids + decisions | Preprocess/inference and inclusive pointing time; scene/model load where recorded |
+| No Info | Collision map; SfM reference for evaluation | Map load | Smoke uses shared xyz; native solves jointly | Native dynamics + clearance | Sample poses | Full native joint time pending |
 
-| Quantity | What the current evidence supports | What still needs measurement or review |
+**Timing convention** · End-to-end planning = load + translation + pointing + export, or load + joint solve + export. Record shared xyz once per route. Report map/field build separately. Evaluation wall = render/transfer + feature extraction + matching/verification + pose estimation + scoring.
+
+## Shared benchmark and evaluation
+
+| Environment | Maps | Routes | Sampling | Camera | Comparison unit |
+|---|---|---|---|---|---|
+| FIF Unreal warehouse, Ubuntu 18.04 VM, CPU | R1-a30, R2-a20 | Mid, Top, Diagonal, Bottom, Left, Right, Side, Small U, Big U | 100 poses per 10 s route | PINHOLE 640 × 480, fx = fy = 320, 90° horizontal FoV | Fixed path: same lens center + time. Joint: same task + time, measure center separation |
+
+| Asset | Producer | Planner use |
 |---|---|---|
-| Localization | Requested, registered, failed and failure rate. All-request recall at 0.1 m/1°, 0.25 m/2°, 0.5 m/5° and 5 m/10°. Finite error means include outliers. Also inspect median, tails and success-conditioned means. | Confirm frontend, map, route aggregation, capture policy and extreme estimates. Report paired route variability. Full-grid final values await review. |
-| Map cost | Record offline map/field construction separately, along with loading and visibility resources. SIFT fields were supplied with the release. | Rebuild and update time on matched hardware, memory, cold load and amortization. A supplied field has unknown build cost in this run. |
-| Planning cost | PIVOT has prefilter and optimization timers. Matched PC also has cache and process timers. ActLoc has scene/model load, preprocessing with inference, and pointing. Joint FIF has Ceres total, gradient and logger times. Decoupled FIF has pointing time. | Split translation, preprocessing, range/occlusion, cache, ranking, restarts, solver and export where available. The Ceres and inference sub-timers overlap their totals. Include whole planning wall time with explicit boundaries. |
-| Localization and end-to-end cost | Archived planning timers cover only their named stages. Registration and pose errors are measured on the scored conditions. | Time rendering and transfer, feature extraction, matching, geometric verification, PnP, scoring, and elapsed start-to-finish time. A blank timer is unmeasured. No matched end-to-end total has been established for the full grid. |
-| Sanity and fairness | Inspect camera/time alignment, map IDs, angular motion, visibility, empty crops, inlier support, path separation, solver termination and capture integrity. The dossiers identify the available checks and their scopes. | Review each modification with the author before selecting a manuscript number. PIVOT §V-C and Tables I–II and FIF §VII-B/Table V describe the historical comparisons. AE-2, R1-M3 and R2-20 motivate the matched controls. |
+| Collision ESDF | Voxblox, released warehouse scan | Obstacle clearance during xyz planning |
+| Spherical depth grid | Unreal depth scans → FIF depth-map builder, 1 m voxels / 2° angular samples | PIVOT Depth and matched PC prefilter; native FIF PC visibility |
+| SIFT map | Released COLMAP SfM from 444 mapping views | R1/R2 planner subsets: 1,445 / 3,470 points. Frozen references: 1,462 / 3,504 |
+| SuperPoint map | hloc features triangulated at fixed mapping poses | R1/R2: 5,924 / 16,772 points. Native FIF reuses SIFT-planned trajectories |
+| Optimizer FoV | PIVOT route configuration | PIVOT / matched PC half-cones: R1 30°, R2 20° |
+
+| Frontend | Query | Matching | Pose estimation | Scored outputs |
+|---|---|---|---|---|
+| SIFT | UnrealCV RGB → CPU SIFT | All 444 references, ratio/distance, cross-check, geometric verification | COLMAP fixed reference, 12 px, ≥10 inliers | Registered/failed counts and rate, translation m, rotation °, inlier support |
+| SuperPoint | UnrealCV RGB → SuperPoint | Mutual nearest descriptors, distance 0.7, mapped tracks | hloc / PyCOLMAP PnP-RANSAC, fixed intrinsics, 12 px, ≥10 inliers | Same metrics. Joint recall over all requests at 0.1 m/1°, 0.25 m/2°, 0.5 m/5°, 5 m/10° for both frontends |
 
 ### Detailed tables in both locations
 
@@ -67,7 +74,7 @@ The planned warehouse benchmark uses nine routes on both maps. The available loc
 | SIFT · recaptured route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381a58f40fc26b6b79629) | [Open local tables](actloc/recaptured-sift.md) |
 | SUPERPOINT · recaptured route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381debe7af606555c349d) | [Open local tables](actloc/recaptured-superpoint.md) |
 
-The live Notion review also holds a downloadable ZIP of the full-precision measurement ledgers. Its source files live under `warehouse_rebuild/actloc/matrix/results`, `warehouse_rebuild/pc/results` and `act_map_exp/trace_actloc`.
+The [measurement archive in Notion](https://app.notion.com/p/4389e1c6aea381fb837efeaca665045a) holds a downloadable ZIP of the full-precision ledgers. See the [local review notes](review-notes.md). Its source files live under `warehouse_rebuild/actloc/matrix/results`, `warehouse_rebuild/pc/results` and `act_map_exp/trace_actloc`.
 
 ## Selecting an experiment
 
@@ -134,16 +141,6 @@ The comparator checks requested methods for each selected group. Use `--plans-on
 ## Sources and scope
 
 Read the [working PIVOT manuscript](https://www.overleaf.com/project/6a95dd79347f1aacdcb1d1b7), the [revision plan and reviewer comments](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a), and the baseline paper cited in the comparison before changes. The current plan calls for a common pose stream, feasible camera motion, matched visibility inputs and stage timing (AE-2, R1-M3, R2-20/21/23, R10-4). The new selector includes continuous decoupled Quad-T alongside the other five objectives. Its spline optimizer still differs from the proposed shared orientation solver. The sampled-view FIF19 control is separate. Proposed Patel centroid and orientation matching, forward/side controls, dense search, coarse-to-fine, incremental replay and other items remain in the live plan. Track implementation evidence before calling an item done.
-
-## Evidence shared across comparisons
-
-The local [PIVOT manuscript copy](../../PIVOT__Copy_.pdf), §V-C and Tables I–II, describes simulator RGB/depth and mapping poses, a COLMAP SIFT map, a regular-grid occlusion depth map, a piecewise polynomial xyz path, path-aligned initialization and 100 queries per route. Table I separates registration failures from finite error distributions. Its PIVOT failure rates are 29.6% / 2.4% for R1/R2. Table II reports 0.045 / 0.061 s for PIVOT and separates FIF field construction from planning. These are historical manuscript values. Their exact route aggregates, binary, computer and timer boundaries must be reconciled before using the new runs to update those tables. [Original experimental formulation](../warehouse_rebuild/HISTORICAL_COMMAND_REVIEW.md)
-
-The two-map calibration is PINHOLE 640 × 480 with fx = fy = 320 and 90° horizontal FoV. The R1/R2 names refer to reconstruction filters. PIVOT’s 30°/20° optimizer half-cones and the released FIF field’s visibility approximation are separate settings. SIFT pointing uses the 1,445/3,470 planner subsets, with the 1,462/3,504-point fixed references used for localization. SuperPoint uses separately triangulated 5,924/16,772-point maps. [Environment, per-stage settings and provenance](../warehouse_rebuild/localization/README.md) · [Resolved settings by route and map](../warehouse_rebuild/localization/run.json)
-
-The matrix original pass allowed a same-pose retry on a uniform image. The recaptured version replaced 1,284 fixed-center images plus 17 shared FIF images, affecting 1,318 of 11,600 scores. These are paired versions of the same requests. The sequential PC experiment uses one image request per pose and stops on uniform RGB. Record which capture policy supports every table. Cross-method end-to-end runtime, fully split stage timing and physical camera limits remain open. For historical equivalence, confirm routes, initialization, cone schedule, continuity weight, landmark list and visibility source against the original final configs. [Capture ledger](../warehouse_rebuild/actloc/matrix/results/capture_quality.csv) · [Historical audit](../warehouse_rebuild/HISTORICAL_COMMAND_REVIEW.md)
-
-**Harness verification only** · The selector tests check YAML, ROS node mappings, layer paths, both map IDs, unique queue paths and counts. They provide no evidence of solver convergence, derivative accuracy, path feasibility, renderer health or localization quality. Before each approved review, inspect the original joint, pitch and decoupled source pins, confirm the actual binaries and capture their versions. Use the PIVOT source at `8464574` for yaw/pitch and identify any differences from the installed executable. Retain original archives and record future evidence links in the corresponding mode folder with objective, map, route and frontend.
 
 ## Maintaining a baseline
 
