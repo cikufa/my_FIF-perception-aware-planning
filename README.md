@@ -2,6 +2,8 @@
 
 **Warehouse localization** · [PIVOT, ActLoc and FIF pipeline](warehouse_rebuild/localization/README.md) · [Fairness decisions](warehouse_rebuild/localization/README.md#10-fairness-decisions) · [Results](warehouse_rebuild/actloc/matrix/results/README.md) · [Viewer](warehouse_rebuild/viewer/README.md)
 
+[Planning and timing tables](comparisons/README.md) · [Patel-Centroid matched-path baseline](comparisons/patel-centroid/README.md)
+
 [![Fisher Information Field for Perception-aware Planning](./doc/ytb_thumbnail.png)](https://youtu.be/auQCljSmDKI)
 
 > :pushpin: For an earlier version of this work that was published at ICRA 19, please checkout the `icra19` branch.

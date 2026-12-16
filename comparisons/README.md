@@ -11,6 +11,7 @@
 | PIVOT matched multistart | Same fixed path | Same planner xyz as matched PC | Shared depth mask + soft cone | Position-only polynomial | Rank 6 directions, 3 SO(3) starts | Distance-weighted visibility, continuity 0 | Fixed end directions, zero-roll export | Poses, visibility counts, scores, winning starts, stage times |
 | Matched PC-Trace | Same fixed path | SfM planner xyz, bearing noise σ = 1 | Same depth mask + soft cone | Position-only polynomial | Same multistart search | Trace of weighted bearing Fisher matrix | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
 | Matched PC-LogDet | Same fixed path | Same xyz and σ, ε = 10⁻⁶ | Same depth mask + soft cone | Position-only polynomial | Same multistart search | log det(F + εI), Cholesky solve | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
+| Patel-Centroid OCC / native-style | Same fixed path, COLMAP camera centers | SIFT or SuperPoint planner tracks | OCC uses PIVOT range + depth mask. Native-style skips both. No FoV gate | Position-only polynomial | Direct yaw/pitch | Aim at mean of unique landmarks from K nearest cameras | Fixed forward ends, zero roll, bounded pitch, hold on empty | Poses, image IDs, counts, centroid, direction, decisions |
 | ActLoc Multi / Single | Same fixed path, 444 mapping poses | SfM xyz, RGB, reprojection errors, HM3D checkpoint | Error < 0.5 px, crop ±4 m xy / ±2 m z, learned view scores | Position-only polynomial | CPU inference, 6 × 18 yaw/pitch grid, 20° steps | Multi: score − 0.02 × grid displacement. Single: highest score | Zero roll, forward-grid prior in integrated harness, empty crop holds last cell | Poses, score grids, cell IDs, crop counts, fallback flags, pointing time |
 | No Info | Waypoints, Voxblox ESDF, camera mount | Mapping geometry for collision only | No information cost | Smoke: shared xyz. Full native: polynomial xyz | Smoke: copy xyz-only orientation. Full native: joint body yaw | Dynamics + clearance | Native mount | Poses, native solver summary for full solve |
 
@@ -34,6 +35,7 @@ GP and Quad reuse released fields. The exact occlusion settings used to build th
 | FIF decoupled | Same native FIF assets | Load field or PC inputs, calibrate threshold | Shared xyz solve once per route | Spline setup + angular optimization + final cost and coverage queries | Poses + spline coefficients | Pointing wall time through final query; setup/load, xyz and export outside timer |
 | PIVOT native / yaw-pitch | SfM + ESDF; depth grid for Depth | Binary, point list, depth layer if used | Shared xyz solve | Depth prefilter if selected + rotation optimization | Poses + visibility indices | Prefilter + optimization core = measured planning kernel |
 | PIVOT matched / PC-Trace / PC-LogDet | SfM + ESDF + depth grid | Binary, point list, depth layer | Shared xyz solve | Prefilter + cache (rays / scalar trace / 6 × 6 matrix) + optimization core (ranking, starts, selection) | Poses + waypoint ledger | Prefilter, cache, core, measured total and process wall. Process wall includes startup |
+| Patel-Centroid OCC / native-style | SfM + ESDF, depth grid for OCC | Mapping centers and track index | Shared xyz solve | Retrieve K cameras, deduplicate, filter, average, project | Poses + waypoint ledger | Core includes retrieval and filtering. OCC adds shared prefilter once. Map load timed separately |
 | ActLoc Multi / Single | SfM + ESDF + pretrained HM3D model | Scene + checkpoint | Shared xyz solve | Crop / tokenize + network inference + cell selection | Poses + grids + decisions | Preprocess/inference and inclusive pointing time; scene/model load where recorded |
 | No Info | Collision map; SfM reference for evaluation | Map load | Smoke uses shared xyz; native solves jointly | Native dynamics + clearance | Sample poses | Full native joint time pending |
 
@@ -48,7 +50,7 @@ GP and Quad reuse released fields. The exact occlusion settings used to build th
 | Asset | Producer | Planner use |
 |---|---|---|
 | Collision ESDF | Voxblox, released warehouse scan | Obstacle clearance during xyz planning |
-| Spherical depth grid | Unreal depth scans → FIF depth-map builder, 1 m voxels / 2° angular samples | PIVOT Depth and matched PC prefilter; native FIF PC visibility |
+| Spherical depth grid | Unreal depth scans → FIF depth-map builder, 1 m voxels / 2° angular samples | Shared PIVOT Depth, matched PC and Patel OCC mask. Native FIF PC visibility |
 | SIFT map | Released COLMAP SfM from 444 mapping views | R1/R2 planner subsets: 1,445 / 3,470 points. Frozen references: 1,462 / 3,504 |
 | SuperPoint map | hloc features triangulated at fixed mapping poses | R1/R2: 5,924 / 16,772 points. Native FIF reuses SIFT-planned trajectories |
 | Optimizer FoV | PIVOT route configuration | PIVOT / matched PC half-cones: R1 30°, R2 20° |
@@ -68,6 +70,7 @@ GP and Quad reuse released fields. The exact occlusion settings used to build th
 | ActLoc Multi and Single · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3815fa2d8ee0945977c28) | [Open local tables](actloc/review-tables.md) |
 | Matched PC-Trace · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea381e5a2c1d1a53e63837e) | [Open local tables](pc-trace/review-tables.md) |
 | Matched PC-LogDet · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea38169b803de987897ea69) | [Open local tables](pc-logdet/review-tables.md) |
+| Patel-Centroid · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea381a38f94cae041d31bf5) | [Implementation and checks](patel-centroid/README.md) |
 | No Info smoke control · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3811c9e25ce84341ecab1) | [Open local tables](no-info/review-tables.md) |
 | SIFT · original route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381699870dbe85ef1643e) | [Open local tables](actloc/original-sift.md) |
 | SUPERPOINT · original route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea38131ada5defaac4394a6) | [Open local tables](actloc/original-superpoint.md) |
@@ -138,9 +141,13 @@ archive=act_map_exp/trace_actloc/matrix/recovery
 
 The comparator checks requested methods for each selected group. Use `--plans-only` when any selected method lacks registration. `recall` is the registered fraction, `success_*` columns use strict joint error thresholds over all requests, and finite-error summaries include outliers. Blank timers are unknown. Solver and pointing timers cover different work. The manifest's total planning wall time includes input staging and every selected method.
 
+### Patel-Centroid on the fixed path
+
+Choose `--pivot yaw-pitch --baselines patel_centroid_occ --patel-keyframes 5` for the matched range and depth mask. The alias `patel_centroid` selects OCC. Add `patel_centroid_native` for the unfiltered control. Both are opt-in and leave `all` unchanged. The [baseline record](patel-centroid/README.md) covers the paper adaptation, source revisions, build, software tests and preview. Each variant adds 18 batches per frontend. K is configurable and untuned. No experiment has started.
+
 ## Sources and scope
 
-Read the [working PIVOT manuscript](https://www.overleaf.com/project/6a95dd79347f1aacdcb1d1b7), the [revision plan and reviewer comments](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a), and the baseline paper cited in the comparison before changes. The current plan calls for a common pose stream, feasible camera motion, matched visibility inputs and stage timing (AE-2, R1-M3, R2-20/21/23, R10-4). The new selector includes continuous decoupled Quad-T alongside the other five objectives. Its spline optimizer still differs from the proposed shared orientation solver. The sampled-view FIF19 control is separate. Proposed Patel centroid and orientation matching, forward/side controls, dense search, coarse-to-fine, incremental replay and other items remain in the live plan. Track implementation evidence before calling an item done.
+Read the [working PIVOT manuscript](https://www.overleaf.com/project/6a95dd79347f1aacdcb1d1b7), the [revision plan and reviewer comments](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a), and the baseline paper cited in the comparison before changes. The current plan calls for a common pose stream, feasible camera motion, matched visibility inputs and stage timing (AE-2, R1-M3, R2-20/21/23, R10-4). The new selector includes continuous decoupled Quad-T alongside the other five objectives. Its spline optimizer still differs from the proposed shared orientation solver. The sampled-view FIF19 control is separate. Proposed Patel orientation matching, forward/side controls, dense search, coarse-to-fine, incremental replay and other items remain in the live plan. Track implementation evidence before calling an item done.
 
 ## Maintaining a baseline
 

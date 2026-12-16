@@ -17,6 +17,7 @@ from world +X toward +Y and positive pitch looks up. Roll is always zero.
 | Output folder | Decision at fixed camera centers |
 | --- | --- |
 | `optimized_depthmap`, `optimized_none` | Native PIVOT visibility and continuity gradients projected into continuous yaw and pitch before step scaling. Depth prefilter enabled or disabled. |
+| `patel_centroid_occ`, `patel_centroid_native` | [Integrated selector only](../../comparisons/patel-centroid/README.md). Aim at the unique landmarks’ centroid from the nearest mapping cameras. OCC uses the shared PIVOT position mask. |
 | `fif_pointing` | Continuous quintic yaw and pitch splines fit to the prebuilt GP-D field. One SIFT field per map, with identical output for both localization front ends. |
 | `actloc`, `actloc_single` | Released checkpoint and selector on 6 × 18 directions spaced by 20°. Multi uses motion penalty 0.02. Single uses 0. Both share a single inference pass. |
 

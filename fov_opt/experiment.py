@@ -19,7 +19,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[1]
 WAREHOUSE = REPO / "warehouse_rebuild"
 sys.path[:0] = [str(WAREHOUSE), str(WAREHOUSE / "pointing"), str(WAREHOUSE / "actloc/matrix")]
-from fif_variants import BASELINES, GROUPS, MODE, MODES, NODES, OBJECTIVE, PINS, expand, layer_path
+from fif_variants import BASELINES, GROUPS, MODE, MODES, NODES, OBJECTIVE, PATEL, PINS, expand, layer_path
 from jobs import FEATURES, MAPS, ROUTES as ARCHIVE_ROUTES, check_plan
 from prepare_run import joint_selection, plan_selection, read_yaml
 
@@ -33,7 +33,7 @@ ACTLOC = ("actloc", "actloc_single")
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Fresh experiment directory")
-    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *GROUPS),
+    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *PATEL, *GROUPS),
                         required=True, help="fif selects all 18 FIF variants. all also includes "
                         "ActLoc Multi and both matched PC methods.")
     parser.add_argument("--pivot", choices=("native", "yaw-pitch", "multistart"), required=True)
@@ -46,6 +46,8 @@ def parse_args():
     parser.add_argument("--starts", type=int, choices=range(1, 7), default=3)
     parser.add_argument("--sigma", type=float, default=1.)
     parser.add_argument("--epsilon", type=float, default=1e-6)
+    parser.add_argument("--patel-keyframes", type=int, default=5,
+                        help="Number of nearest mapping cameras, including the closest (default 5)")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
@@ -57,6 +59,12 @@ def parse_args():
             parser.error("Duplicate selection in " + str(items))
     if args.pivot == "multistart" and args.visibility != "depthmap":
         parser.error("The multistart implementation requires depthmap.")
+    if args.patel_keyframes < 1:
+        parser.error("--patel-keyframes must be positive.")
+    if "patel_centroid_occ" in args.baselines and args.visibility != "depthmap":
+        parser.error("Patel-Centroid-OCC requires the shared PIVOT depthmap mask.")
+    if set(PATEL).intersection(args.baselines) and args.pivot == "native":
+        parser.error("Use --pivot yaw-pitch or multistart for exact centers, times and zero roll.")
     if not all(np.isfinite(x) and x > 0 for x in (args.sigma, args.epsilon)):
         parser.error("Expected positive finite sigma and epsilon.")
     args.matrix = args.matrix.resolve()
@@ -103,13 +111,21 @@ def describe(args):
         nodes.add("gp_info")
     groups = len(args.routes) * len(args.datasets) * len(args.features)
     batches = groups * (1 + len(args.baselines))
-    return dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
-                datasets=args.datasets, routes=args.routes, features=args.features,
-                matrix=str(args.matrix), xyz=str(args.xyz), xyz_inputs=inputs, generate_xyz=generate,
-                ros_nodes=sorted(nodes), starts=args.starts, sigma=args.sigma, epsilon=args.epsilon,
-                fif_history={name: item["history"] for name, item in fif.items()}, fif=fif,
-                coverage=dict(fif_batches=groups * len(fif), pivot_batches=groups,
-                              total_batches=batches, total_queries=100 * batches), command=sys.argv)
+    config = dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
+                  datasets=args.datasets, routes=args.routes, features=args.features,
+                  matrix=str(args.matrix), xyz=str(args.xyz), xyz_inputs=inputs, generate_xyz=generate,
+                  ros_nodes=sorted(nodes), starts=args.starts, sigma=args.sigma, epsilon=args.epsilon,
+                  fif_history={name: item["history"] for name, item in fif.items()}, fif=fif,
+                  coverage=dict(fif_batches=groups * len(fif), pivot_batches=groups,
+                                total_batches=batches, total_queries=100 * batches), command=sys.argv)
+    patel = [m for m in args.baselines if m in PATEL]
+    if patel:
+        policy = WAREHOUSE / "pointing/patel.py"
+        config["patel"] = dict(keyframes=args.patel_keyframes, neighborhood="nearest_xyz",
+                               policy_sha256=hashlib.sha256(policy.read_bytes()).hexdigest(),
+                               mask_source=pivot if "patel_centroid_occ" in patel else None)
+        config["coverage"]["patel_batches"] = groups * len(patel)
+    return config
 
 
 def run_ros(directory, dataset, nodes):
@@ -174,6 +190,9 @@ def plan(args, config):
     env["LD_LIBRARY_PATH"] = f"{lib}/x86_64-linux-gnu:{lib}"
     selected = args.baselines
     learned = [name for name in selected if name in ACTLOC]
+    centroid = [name for name in selected if name in PATEL]
+    if centroid:
+        import patel
     if learned:
         model, backend = pointing.load_actloc()
     jobs = []
@@ -202,6 +221,8 @@ def plan(args, config):
                         shutil.copytree(source / method, run / "traj_opt_xyz" / path / method)
         for run in runs:
             sources = [run / "traj_opt_xyz" / path for path in paths]
+            if centroid:
+                scene = patel.load_scene(run)
             if args.pivot != "multistart":
                 pointing.pivot(run, sources, args.visibility, env, yaw_pitch_only=args.pivot == "yaw-pitch")
             if learned:
@@ -211,6 +232,8 @@ def plan(args, config):
                 masks = [pc.plan(source, method, args) for method in methods if method in (*PC, "pivot")]
                 if masks and (not masks[0] or len(set(masks)) != 1):
                     raise ValueError("Inconsistent retained landmarks at " + str(source))
+                for method in centroid:
+                    patel.plan(scene, source, method, config["pivot"], args.patel_keyframes)
                 for method in methods:
                     check_plan(source / method)
                     jobs.append(str((source / method).relative_to(root)))

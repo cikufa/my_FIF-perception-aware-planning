@@ -22,8 +22,11 @@ MODE = {name: mode for mode, variants in MODES.items() for name in variants}
 OBJECTIVE = {name: obj for variants in MODES.values() for name, obj in variants.items()}
 JOINT = (*MODES["fif_joint"], *MODES["fif_pitch"])
 BASELINES = (*MODE, "actloc", "pc_trace", "pc_logdet")
+# Keep the historical "all" queue stable. Patel and ActLoc Single are opt-in.
+PATEL = ("patel_centroid_occ", "patel_centroid_native")
 GROUPS = {**{mode: tuple(variants) for mode, variants in MODES.items()},
-          "fif": tuple(MODE), "all": BASELINES, "fif_gp_det_pointing": ("fif_pointing",)}
+          "fif": tuple(MODE), "all": BASELINES, "fif_gp_det_pointing": ("fif_pointing",),
+          "patel_centroid": ("patel_centroid_occ",)}
 
 
 def expand(names):

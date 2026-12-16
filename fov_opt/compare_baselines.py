@@ -32,7 +32,7 @@ def timings(folder):
     folder = (folder / "stamped_Twc.txt").resolve().parent
     result = dict(solver_ms="", gradient_ms="", logger_ms="", preprocess_inference_ms="",
                   prefilter_ms="", cache_ms="", preprocess_ms="", optimization_ms="",
-                  total_ms="", process_ms="")
+                  retrieval_ms="", submap_filter_ms="", total_ms="", process_ms="")
     path = folder / "optimization_timing.csv"
     if path.exists():
         with path.open() as stream:
@@ -41,6 +41,9 @@ def timings(folder):
         result["cache_ms"] = float(row["cache_ms"]) if "cache_ms" in row else ""
         result["preprocess_ms"] = result["prefilter_ms"] + (result["cache_ms"] or 0)
         result["optimization_ms"] = float(row["optimization_core_ms"])
+        for key in ("retrieval_ms", "submap_filter_ms"):
+            if key in row:
+                result[key] = float(row[key])
         result["total_ms"] = float(row["total_measured_ms"])
         if (folder / "settings.json").exists():
             result["process_ms"] = 1000 * json.loads((folder / "settings.json").read_text())["process_s"]
