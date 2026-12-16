@@ -1,5 +1,7 @@
 # PIVOT and PC-TRACE
 
+[Comparison tables and archived measurements in Notion](https://app.notion.com/p/4389e1c6aea381e5a2c1d1a53e63837e) · [Local comparison tables](review-tables.md)
+
 Review R1-M2, R2-20 and R5-M1. At fixed warehouse Mid centers, compare PIVOT's distance-weighted visibility with the trace of the weighted bearing Fisher matrix. Use the released SIFT landmarks on R1/R2, FIF depth prefilter and 30°/20° objective half-cones. Both methods share the SO(3) update, three-start search, candidate directions, fixed endpoints and zero continuity weight. PC uses isotropic bearing noise σ=1. The reference task uses independent query images and the fixed SIFT localizer. [FIF paper](https://arxiv.org/abs/2008.03324) · [Formulation and reproducible commands](../../warehouse_rebuild/pc/README.md)
 
 This isolates the objective within the adapted multistart planner. Confirm common camera feasibility, the intended update space, stopping rules and noise/origin conventions. The concurrent pilot suffered black frames. The fresh sequential run stopped at a uniform frame. Registration failure, errors and end-to-end time are unavailable for a complete paired comparison. Report planning timings only at this stage. Ten warm repeats per map/method, median per column, setup excluded. The core timer bundles ranking and starts. Cold invocation and waypoint metrics are separately recorded. [Raw timing trials](../../warehouse_rebuild/pc/results/sequential/timings.csv) · [Planning and process times](../../warehouse_rebuild/pc/results/sequential/planning.csv)

@@ -12,6 +12,63 @@ The revision tests whether distance-weighted visibility gives competitive locali
 | [PC-Trace](pc-trace/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Complete single-capture localization |
 | [PC-LogDet](pc-logdet/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Same, confirm regularization |
 
+## Comparison and pipeline tables
+
+The planned warehouse benchmark uses nine routes on both maps. The available localization archive covers seven routes for ActLoc and one for joint FIF. The tables below describe what each comparison measures. The detailed baseline pages give the archived values and the decisions that still affect reporting.
+
+| Comparison with PIVOT | Inputs and planning pipeline | Shared stages and isolated change | Output, evidence and reporting decision |
+|---|---|---|---|
+| Original joint FIF · 3cb32d7 | Route waypoints, Voxblox ESDF, camera mount and released SIFT representation. Ceres optimizes polynomial xyz and body yaw with motion, collision and information costs. | Same route task, calibration, timestamps and localizer. FIF chooses its own camera centers. | Whole-trajectory localization and solver time. GP-D has an R1 Mid pilot. Show center separation and convergence alongside errors. Review Left’s generated joint costs. |
+| Joint FIF with independent pitch · 1c77fe3 | Original joint inputs plus camera pitch in the polynomial and a pitch-acceleration penalty with the yaw weight. | Pair with original joint using the same objective, map, route, costs and solver budget. PIVOT supplies the reference trajectory. | Camera transforms, pitch profile, clearance, solver summary and registration. GP-D has an R1 Mid pilot. Check mount, feasibility and iteration cap before attributing a change to pitch. |
+| Decoupled FIF · GP-D prototype 0c317cf, expanded reader be5076e | Freeze xyz-only camera centers and times. Fit quintic yaw and pitch splines using angular acceleration and the selected information potential weighted by path length. | Match forward initialization, endpoints and centers to yaw/pitch PIVOT. Spline basis, native visibility model, objective and optimizer differ. | Pose trace, spline coefficients, threshold, missing samples, costs, iterations and pointing time. Archive contains GP-D plans. Localization and matched total time remain open. |
+| ActLoc Multi / Single · actloc, upstream 8614dc4 | Planner landmark xyz, RGB and errors plus 444 mapping poses. Filter, crop and score 108 directions with the HM3D checkpoint. Select with penalty 0.02 or 0. Empty crops hold the prior direction. | Shared centers, timestamps, frontend and localization map. The grid, motion prior, available cues and access to route lookahead differ from PIVOT. | Grid scores, point counts, chosen cells, poses and localization. Report transfer by map and frontend, capture sensitivity and empty-crop counts. Camera budget and timing boundaries need review. |
+| Matched PC-Trace · pc-trace-det | SIFT planner points, common depth prefilter and weighted bearing Fisher matrix. Optimize its trace with three starts and zero continuity. | Pair with multistart PIVOT using the same candidates, update, visibility mask, endpoints and stopping budget. Changes the score. | Objective, visible count, restart, evaluation count, angular motion and timings. R1/R2 Mid have archived planning data. Complete paired localization is pending after uniform frames. |
+| Matched PC-LogDet · pc-trace-det | Same points, visibility and search, with regularized log-determinant, ε = 10⁻⁶ and bearing noise σ = 1. | Same objective-isolation design as matched PC-Trace. Native FIF PC-D uses its own camera model and potential. | Same outputs as matched PC-Trace. Report warm pointing and cold process time separately. Confirm regularization, noise convention and capture health. |
+| No Info smoke · revbuild | Copied xyz-only poses supply the smoke control. PIVOT optimizes pointing along the same path with depth. | Five evenly spaced R1 Mid queries share centers and a frozen SIFT reference. The full native No Info planner would solve xyz and yaw. | Integration evidence. Each registered 2/5. An independent native solve is required for a whole-trajectory baseline claim. |
+
+### Environment, map provenance and localization
+
+| Input or stage | Producer, settings and consumer |
+|---|---|
+| Scene and camera | UZH RPG FIF release, synthetic NVIDIA Isaac warehouse rendered through UnrealCV. PINHOLE 640 × 480, fx = fy = 320, horizontal FoV 90°. The archived CPU runs used Ubuntu 18.04.6 in VirtualBox, i9-14900K guest identification, 30 logical CPUs and software rendering. |
+| Translation and collision | Released Voxblox ESDF in warehouse_voxblox/tsdf_esdf_max10.vxblx. The position-only polynomial planner consumes route waypoints and ESDF. At export, camera centers include the 0.3 m mount offset. |
+| Occlusion and information | The separate warehouse depth scan supplies warehouse_depth_and_landmarks/depthmap.proto. PIVOT Depth prefilters landmarks with that layer. Native PC uses occupancy landmarks with depth, camera and view filters. GP and Quad query released SIFT information or trace fields. Exact historical field-generation seeds are unknown. |
+| Maps | Both conditions use 444 mapping views. R1-a30 has 1,445 SIFT planner points and 1,462 reference points. R2-a20 has 3,470 and 3,504. SuperPoint uses maps triangulated at the fixed mapping poses with 5,924 and 16,772 points. Native FIF plans reuse the SIFT representation for both frontends. PIVOT’s R1/R2 optimizer half-cones are 30°/20°. |
+| Routes and sample unit | Mid, Top, Diagonal, Bottom, Left, Right, Side, Small U and Big U. Each route has 100 requested poses. Seven archived paths have saved xyz. Both U routes have position-only catalogue inputs and await generated paths. Pair fixed-center methods by map, route, frontend and sample. For joint methods pair by task and timestamp and measure center separation. |
+| PIVOT variants | Position-only path followed by continuous orientation optimization with distance-weighted landmark visibility. Native optimizes SO(3), yaw/pitch constrains roll, and matched multistart shares the PC candidate search. Record initialization, cone, continuity, depth setting and binary for each comparison. |
+| SIFT localization | Render query RGB and match CPU SIFT against all 444 frozen mapping views. Apply ratio/distance tests, cross-check and geometric verification. COLMAP image_registrator uses fixed intrinsics, 12 px absolute-pose threshold and at least ten inliers. |
+| SuperPoint localization | Extract grayscale SuperPoint descriptors. Match against the mapped references with mutual nearest neighbors at distance 0.7. Link reference observations to 3D tracks and deduplicate query-keypoint/landmark pairs. hloc and PyCOLMAP estimate pose with 12 px RANSAC and at least ten inliers. |
+| Scoring | Commanded camera poses supply render and scoring ground truth. Failed registration stays in the request denominator. Translation is camera-center distance in meters. Rotation is the full relative rotation angle in degrees. For each threshold pair, both errors must be strictly below their limits. |
+| Capture history | The original matrix allowed same-pose retries. The recapture archive replaced 1,284 fixed-center images plus 17 shared FIF images, affecting 1,318 scores among 11,600 requests. Use both versions for sensitivity. The sequential PC run stopped at uniform RGB. |
+
+### Which timings and metrics can go in the paper?
+
+| Quantity | What the current evidence supports | What still needs measurement or review |
+|---|---|---|
+| Localization | Requested, registered, failed and failure rate. All-request recall at 0.1 m/1°, 0.25 m/2°, 0.5 m/5° and 5 m/10°. Finite error means include outliers. Also inspect median, tails and success-conditioned means. | Confirm frontend, map, route aggregation, capture policy and extreme estimates. Report paired route variability. Full-grid final values await review. |
+| Map cost | Record offline map/field construction separately, along with loading and visibility resources. SIFT fields were supplied with the release. | Rebuild and update time on matched hardware, memory, cold load and amortization. A supplied field has unknown build cost in this run. |
+| Planning cost | PIVOT has prefilter and optimization timers. Matched PC also has cache and process timers. ActLoc has scene/model load, preprocessing with inference, and pointing. Joint FIF has Ceres total, gradient and logger times. Decoupled FIF has pointing time. | Split translation, preprocessing, range/occlusion, cache, ranking, restarts, solver and export where available. The Ceres and inference sub-timers overlap their totals. Include whole planning wall time with explicit boundaries. |
+| Localization and end-to-end cost | Archived planning timers cover only their named stages. Registration and pose errors are measured on the scored conditions. | Time rendering and transfer, feature extraction, matching, geometric verification, PnP, scoring, and elapsed start-to-finish time. A blank timer is unmeasured. No matched end-to-end total has been established for the full grid. |
+| Sanity and fairness | Inspect camera/time alignment, map IDs, angular motion, visibility, empty crops, inlier support, path separation, solver termination and capture integrity. The dossiers identify the available checks and their scopes. | Review each modification with the author before selecting a manuscript number. PIVOT §V-C and Tables I–II and FIF §VII-B/Table V describe the historical comparisons. AE-2, R1-M3 and R2-20 motivate the matched controls. |
+
+### Detailed tables in both locations
+
+| Comparison or ledger | Notion | Local record |
+|---|---|---|
+| Original joint FIF · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3816e90ece9e2a362f84c) | [Open local tables](fif-joint/review-tables.md) |
+| Joint FIF with pitch · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3812da06fd212847e050c) | [Open local tables](fif-joint-pitch/review-tables.md) |
+| Decoupled FIF · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3818d87c3cc2cc1aaf6ef) | [Open local tables](fif-decoupled/review-tables.md) |
+| ActLoc Multi and Single · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3815fa2d8ee0945977c28) | [Open local tables](actloc/review-tables.md) |
+| Matched PC-Trace · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea381e5a2c1d1a53e63837e) | [Open local tables](pc-trace/review-tables.md) |
+| Matched PC-LogDet · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea38169b803de987897ea69) | [Open local tables](pc-logdet/review-tables.md) |
+| No Info smoke control · PIVOT comparison | [Open in Notion](https://app.notion.com/p/4389e1c6aea3811c9e25ce84341ecab1) | [Open local tables](no-info/review-tables.md) |
+| SIFT · original route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381699870dbe85ef1643e) | [Open local tables](actloc/original-sift.md) |
+| SUPERPOINT · original route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea38131ada5defaac4394a6) | [Open local tables](actloc/original-superpoint.md) |
+| SIFT · recaptured route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381a58f40fc26b6b79629) | [Open local tables](actloc/recaptured-sift.md) |
+| SUPERPOINT · recaptured route metrics | [Open in Notion](https://app.notion.com/p/4389e1c6aea381debe7af606555c349d) | [Open local tables](actloc/recaptured-superpoint.md) |
+
+The live Notion review also holds a downloadable ZIP of the full-precision measurement ledgers. Its source files live under `warehouse_rebuild/actloc/matrix/results`, `warehouse_rebuild/pc/results` and `act_map_exp/trace_actloc`.
+
 ## Selecting an experiment
 
 [Live baseline review in Notion](https://app.notion.com/p/4379e1c6aea3813ba77dd7781dc1dbff) tracks pending decisions and sign-off. Use this checkout for commands and evidence. The [master revision plan](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a) holds the reviewer text and proposed protocols.

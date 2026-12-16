@@ -1,5 +1,7 @@
 # PIVOT and decoupled FIF
 
+[Comparison tables and archived measurements in Notion](https://app.notion.com/p/4389e1c6aea3818d87c3cc2cc1aaf6ef) · [Local comparison tables](review-tables.md)
+
 FIF source checkpoint `0c317cf` · use `--baselines fif_decoupled` with the [experiment selector](../README.md#full-fif-scope).
 
 ## Requested scope and pending review

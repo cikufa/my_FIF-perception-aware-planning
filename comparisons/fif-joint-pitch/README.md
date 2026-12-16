@@ -1,5 +1,7 @@
 # PIVOT and joint FIF with independent camera pitch
 
+[Comparison tables and archived measurements in Notion](https://app.notion.com/p/4389e1c6aea3812da06fd212847e050c) · [Local comparison tables](review-tables.md)
+
 FIF source checkpoint `1c77fe3` · use `--baselines fif_pitch` with the [experiment selector](../README.md#full-fif-scope).
 
 ## Requested scope and pending review
