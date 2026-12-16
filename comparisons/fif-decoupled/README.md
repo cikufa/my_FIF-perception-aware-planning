@@ -2,7 +2,18 @@
 
 [Comparison tables and archived measurements in Notion](https://app.notion.com/p/4389e1c6aea3818d87c3cc2cc1aaf6ef) · [Local comparison tables](review-tables.md)
 
-FIF source checkpoint `0c317cf` · use `--baselines fif_decoupled` with the [experiment selector](../README.md#full-fif-scope).
+FIF source checkpoint `0c317cf` · use `--baselines fif_decoupled_yaw_pitch` with the [experiment selector](../README.md#full-fif-scope).
+
+## Implemented yaw and pitch
+
+| Stage | Inputs | Computation |
+|---|---|---|
+| Translation | Waypoints + Voxblox ESDF | Shared polynomial xyz → freeze lens centers and timestamps |
+| GP / Quad | SIFT landmarks + view directions + depth grid at field build | Query released factors at the fixed centers. Historical build flags unverified |
+| Native PC | Occupancy landmarks + depth grid + camera | Per-pose depth, range, view and FoV checks |
+| Rotation | Forward yaw, initial pitch 0, fixed end directions | Jointly fit both angles at 98 interior samples, zero roll |
+
+`fif_decoupled_yaw_pitch` and `fif_decoupled` select the same six objectives. Pitch was present in `0c317cf`. PIVOT's per-center landmark mask is a distinct visibility policy.
 
 ## Requested scope and pending review
 

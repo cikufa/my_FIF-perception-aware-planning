@@ -35,7 +35,8 @@ def parse_args():
     parser.add_argument("output", type=Path, help="Fresh experiment directory")
     parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *PATEL, *GROUPS),
                         required=True, help="fif selects all 18 FIF variants. all also includes "
-                        "ActLoc Multi and both matched PC methods.")
+                        "ActLoc Multi and both matched PC methods. fif_decoupled_yaw_pitch "
+                        "selects the six fixed-center yaw/pitch variants.")
     parser.add_argument("--pivot", choices=("native", "yaw-pitch", "multistart"), required=True)
     parser.add_argument("--visibility", choices=("depthmap", "none"), default="depthmap")
     parser.add_argument("--features", nargs="+", choices=FEATURES, default=["sift"])
@@ -93,6 +94,10 @@ def describe(args):
            for name in args.baselines if name in MODE}
     for item in fif.values():
         obj = item["objective"]
+        if item["mode"] == "fif_decoupled":
+            item.update(translation="shared_xyz", optimized_angles=["yaw", "pitch"],
+                        roll="zero", endpoints="fixed_forward",
+                        visibility="depth_view_camera" if obj.startswith("pc_") else "prebuilt_field")
         item["layers"] = {ds: str(layer_path(REPO / "act_map_exp/exp_data", ds, obj))
                           for ds in args.datasets}
     generate = []

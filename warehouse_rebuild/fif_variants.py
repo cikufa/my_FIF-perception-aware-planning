@@ -25,6 +25,7 @@ BASELINES = (*MODE, "actloc", "pc_trace", "pc_logdet")
 # Keep the historical "all" queue stable. Patel and ActLoc Single are opt-in.
 PATEL = ("patel_centroid_occ", "patel_centroid_native")
 GROUPS = {**{mode: tuple(variants) for mode, variants in MODES.items()},
+          "fif_decoupled_yaw_pitch": tuple(MODES["fif_decoupled"]),
           "fif": tuple(MODE), "all": BASELINES, "fif_gp_det_pointing": ("fif_pointing",),
           "patel_centroid": ("patel_centroid_occ",)}
 

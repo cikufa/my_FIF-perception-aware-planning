@@ -6,7 +6,18 @@
 |---|---|---|---|
 | Decoupled FIF · GP-D prototype 0c317cf, expanded reader be5076e | Freeze xyz-only camera centers and times. Fit quintic yaw and pitch splines using angular acceleration and the selected information potential weighted by path length. | Match forward initialization, endpoints and centers to yaw/pitch PIVOT. Spline basis, native visibility model, objective and optimizer differ. | Pose trace, spline coefficients, threshold, missing samples, costs, iterations and pointing time. Archive contains GP-D plans. Localization and matched total time remain open. |
 
-FIF source checkpoint `0c317cf` · use `--baselines fif_decoupled` with the experiment selector.
+FIF source checkpoint `0c317cf` · use `--baselines fif_decoupled_yaw_pitch` with the experiment selector.
+
+## Implemented yaw and pitch
+
+| Stage | Inputs | Computation |
+|---|---|---|
+| Translation | Waypoints + Voxblox ESDF | Shared polynomial xyz → freeze lens centers and timestamps |
+| GP / Quad | SIFT landmarks + view directions + depth grid at field build | Query released factors at the fixed centers. Historical build flags unverified |
+| Native PC | Occupancy landmarks + depth grid + camera | Per-pose depth, range, view and FoV checks |
+| Rotation | Forward yaw, initial pitch 0, fixed end directions | Jointly fit both angles at 98 interior samples, zero roll |
+
+`fif_decoupled_yaw_pitch` and `fif_decoupled` select the same six objectives. Pitch was present in `0c317cf`. PIVOT's per-center landmark mask is a distinct visibility policy.
 
 ## Requested scope and pending review
 

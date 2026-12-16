@@ -38,6 +38,14 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(len(set(ex.expected_jobs(config))), 342)
 
     def test_groups_and_subsets(self):
+        fixed = selection("fif_decoupled_yaw_pitch")
+        self.assertEqual(fixed["baselines"], expand(["fif_decoupled"]))
+        self.assertEqual(fixed["coverage"]["fif_batches"], 108)
+        for item in fixed["fif"].values():
+            self.assertEqual(item["translation"], "shared_xyz")
+            self.assertEqual(item["optimized_angles"], ["yaw", "pitch"])
+        with self.assertRaises(ValueError):
+            expand(["fif_decoupled", "fif_decoupled_yaw_pitch"])
         self.assertEqual(selection("all")["coverage"]["total_batches"], 396)
         self.assertEqual(selection("fif", "--features", "sift", "superpoint")["coverage"]["total_batches"], 684)
         self.assertEqual(expand(["fif_gp_det_pointing"]), ["fif_pointing"])
