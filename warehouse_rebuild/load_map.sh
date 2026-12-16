@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-dataset="${1:?Usage: load_map.sh r1_a30|r2_a20 [smoke|full]}"
+dataset="${1:?Usage: load_map.sh r1_a30|r2_a20 [smoke|full|selected NODE ...]}"
 protocol="${2:-smoke}"
 case "$dataset" in r1_a30|r2_a20) ;; *) exit 2 ;; esac
 case "$protocol" in
   smoke) nodes=(gp_info) ;;
   full) nodes=(gp_info gp_trace quadratic_info quadratic_trace) ;;
+  selected)
+    shift 2
+    (( $# > 0 )) || exit 2
+    nodes=("$@")
+    for node in "${nodes[@]}"; do
+      case "$node" in gp_info|gp_trace|quadratic_info|quadratic_trace) ;; *) exit 2 ;; esac
+    done
+    ;;
   *) exit 2 ;;
 esac
 exp="$(rospack find act_map_exp)/exp_data"

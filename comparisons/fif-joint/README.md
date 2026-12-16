@@ -1,6 +1,16 @@
-# PIVOT and native joint FIF GP-D
+# PIVOT and native joint FIF
 
-FIF source checkpoint `3cb32d7` · use `--baselines fif_gp_det` with the [experiment selector](../README.md#selecting-an-experiment).
+FIF source checkpoint `3cb32d7` · use `--baselines fif_joint` with the [experiment selector](../README.md#full-fif-scope).
+
+## Requested scope and pending review
+
+PIVOT §V-C and Tables I–II, [FIF §VII-B and Table V](https://arxiv.org/abs/2008.03324), AE-2, R1-M3, R2-20 and R10-3a.2 motivate separating the planning architecture, camera freedom and information objective. The claim concerns whole-trajectory localization and cost with xyz and body yaw optimized jointly. Keep the fixed camera mount. Check the legacy mode against its original source, Left’s generated joint costs, ESDF clearance and termination for each objective.
+
+Use GP-T, GP-D, Quad-T, Quad-D, PC-T and PC-D on R1 and R2 for all nine routes, including Small U and Big U. This is 108 planned batches per frontend for this mode. Use the [selector grid and input sources](../README.md#full-fif-scope). GP and Quad use their released SIFT trace or information layers. Native PC uses the GPInfo occupancy layer plus the warehouse camera and depth map. Keep the separate matched PC methods out of the native FIF counts.
+
+The [configuration checks](../../fov_opt/test_experiment.py) cover selection only. No new experiment, localization results or sign-off. Record per-objective manifests and links under `runs/` and review evidence under `sanity/` when authorized. Report failures, finite errors, recall, motion and timings with the [shared definitions](../README.md#maintaining-a-baseline). All new measurement cells remain pending.
+
+## Historical GP-D pilot
 
 The R1 Mid whole-trajectory comparison uses the released SIFT GP information field and common Voxblox ESDF. FIF jointly optimizes polynomial xyz and body yaw with a fixed camera mount. Compare with PIVOT Depth on its xyz-only path at equal times. The 100 poses per route use 640 × 480 warehouse calibration. The same FIF images were scored with both localizers. SuperPoint uses the frozen SIFT-planned path. [FIF paper](https://arxiv.org/abs/2008.03324) · [Formulation](../../warehouse_rebuild/FIF_PITCH_FORMULATION.pdf) · [Planning and localization](../../warehouse_rebuild/localization/README.md#6-fif)
 

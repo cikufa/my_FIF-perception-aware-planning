@@ -8,8 +8,9 @@ import sys
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path[:0] = [str(HERE.parent), str(HERE.parents[1])]
 import compare
+from fif_variants import JOINT
 
 METHODS = ("optimized_depthmap", "optimized_none", "actloc", "actloc_single")
 ROUTES = ("mid", "top", "diagonal", "bottom", "left", "right", "side")
@@ -23,10 +24,19 @@ def pointing_config(root):
 
 
 def methods(root):
+    if (root / "experiment.json").exists():
+        config = json.loads((root / "experiment.json").read_text())
+        return (config["pivot"], *config["baselines"])
     return METHODS + ("fif_pointing",) if pointing_config(root) else METHODS
 
 
 def jobs(root, features=FEATURES):
+    if (root / "experiment.json").exists():
+        # The integrated selector publishes only complete, checked queues.
+        for relative in json.loads((root / "jobs.json").read_text()):
+            if Path(relative).parts[0].split("_", 1)[0] in features:
+                yield root / relative
+        return
     config = pointing_config(root)
     selected = methods(root)
     for suffix in config.get("routes", ROUTES):
@@ -48,13 +58,16 @@ def check_plan(folder):
     common = run.parent / "sift_r1_a30/traj_opt" / folder.parents[1].name / source.name
     if (common / "stamped_Twc.txt").read_bytes() != (source / "stamped_Twc.txt").read_bytes():
         raise ValueError("Source camera paths changed")
-    if folder.name in ("fif_gp_det", "fif_gp_det_pitch"):
+    if folder.name in JOINT:
         # The joint planner solves xyz as well. Pair by time and verify its
         # own camera transforms rather than imposing the fixed lens centers.
         ue, axes = compare.check_poses(folder, folder)
+        times = np.loadtxt(common / "stamped_Twc.txt", usecols=0)
+        if len(times) != 100:
+            raise ValueError("Expected 100 joint timestamps")
+        np.testing.assert_allclose(ue[:, 0], times, atol=1e-9, rtol=0)
         np.testing.assert_allclose(np.loadtxt(folder / "stamped_Twc.txt", usecols=0),
-                                   np.loadtxt(common / "stamped_Twc.txt", usecols=0),
-                                   atol=1e-9, rtol=0)
+                                   times, atol=1e-9, rtol=0)
         return ue, compare.motion(axes)
     ue, axes = compare.check_poses(source, folder)
     np.testing.assert_array_equal(ue[:, 0], np.arange(100))

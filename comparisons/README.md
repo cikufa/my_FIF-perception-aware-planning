@@ -6,9 +6,9 @@ The revision tests whether distance-weighted visibility gives competitive locali
 |---|---|---|---|
 | [No Info smoke control](no-info/README.md) | Rebuild on `revbuild` | R1 Mid, five queries | Historical reproduction and full-planner scope |
 | [ActLoc](actloc/README.md) | `actloc`, matrix archive at `13ac338` | Seven routes, two maps, SIFT and SuperPoint, original and recaptured | Fair camera budget and timing boundaries |
-| [FIF decoupled](fif-decoupled/README.md) | FIF checkpoint 3 · `0c317cf` | Five-method pointing run, plans only | Trace versus determinant and matching field |
-| [Native joint FIF GP-D](fif-joint/README.md) | FIF checkpoint 1 · `3cb32d7` | R1 Mid, two localizers | Whole-trajectory claim and solver convergence |
-| [Joint FIF GP-D with pitch](fif-joint-pitch/README.md) | FIF checkpoint 2 · `1c77fe3` | R1 Mid, two localizers | Pitch feasibility, convergence and wider coverage |
+| [FIF decoupled](fif-decoupled/README.md) | FIF checkpoint 3 · `0c317cf` | GP-D pilot, seven routes, both maps, plans only | Check all six objectives with identical centers |
+| [Native joint FIF](fif-joint/README.md) | FIF checkpoint 1 · `3cb32d7` | GP-D pilot, R1 Mid, two localizers | Whole-trajectory claim and solver convergence |
+| [Joint FIF with pitch](fif-joint-pitch/README.md) | FIF checkpoint 2 · `1c77fe3` | GP-D pilot, R1 Mid, two localizers | Pitch feasibility, convergence and wider coverage |
 | [PC-Trace](pc-trace/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Complete single-capture localization |
 | [PC-LogDet](pc-logdet/README.md) | `pc-trace-det`, shared PC implementation | R1/R2 Mid planning and timings | Same, confirm regularization |
 
@@ -18,29 +18,44 @@ The revision tests whether distance-weighted visibility gives competitive locali
 
 The three FIF checkpoints form one ancestry chain on the shared `fif` branch. The existing `revbuild` and `poly-yaw-pitch` references remain historical pointers. The PIVOT repository has its own `pivot` branch at `8464574`, which records the optional yaw/pitch code on top of `f2e154b`. The PC build takes the pinned `f2e154b` source and applies the shared comparison patch. Each is a complete Git tree. Run the modes from the integrated checkout using the installed ROS planner and field reader. The commit IDs identify implementation history. The experiment manifest records the actual checkout revisions and any tracked source differences separately. Historical reproduction also requires the runtime and map assets described below.
 
-| Selector | Source and scope |
-|---|---|
-| `fif_gp_det` | `3cb32d7` · original Joint xyz and body yaw. The archived control ran the retained Joint mode in the later pitch-capable build. |
-| `fif_gp_det_pitch` | `1c77fe3` · JointYawPitch adds independent camera pitch. |
-| `fif_pointing` | `0c317cf` · decoupled GP-D on the frozen xyz path. This commit also contains the ActLoc integration. |
-| `actloc` | `actloc` branch · Multi. Select `actloc_single` separately for the zero-penalty variation. |
-| `pc_trace` | `pc-trace-det` · direct point-cloud Fisher trace, fixed centers. |
-| `pc_logdet` | `pc-trace-det` · direct regularized log-determinant, fixed centers. The historical joint PC-D objective is a different method. |
+### Full FIF scope
 
-Choose one PIVOT comparator with `--pivot native` for continuous SO(3), `--pivot yaw-pitch` for the roll-free version, or `--pivot multistart` for the matched PC search. Specify any subset after `--baselines`. The shortcut `all` selects all six with ActLoc Multi. The first two PIVOT modes also support `--visibility none`. PC always uses depth and zero continuity weight. The multistart comparator shares the PC search settings. Mixed selections answer different questions. The reports identify whole-trajectory rows and measure center separation relative to PIVOT.
+Each of three modes covers the six original warehouse objectives. GP-D was the pilot. No mode is restricted to that objective or to Mid. Use `--baselines fif` for the full grid, any column heading for a whole mode, or mix individual names across columns. The GP-D pointing alias `fif_gp_det_pointing` resolves to the original `fif_pointing` directory.
+
+| Native objective | `fif_joint` | `fif_pitch` | `fif_decoupled` |
+|---|---|---|---|
+| GP-T | `fif_gp_trace` | `fif_gp_trace_pitch` | `fif_gp_trace_pointing` |
+| GP-D | `fif_gp_det` | `fif_gp_det_pitch` | `fif_pointing` |
+| Quad-T | `fif_quad_trace` | `fif_quad_trace_pitch` | `fif_quad_trace_pointing` |
+| Quad-D | `fif_quad_det` | `fif_quad_det_pitch` | `fif_quad_det_pointing` |
+| PC-T | `fif_pc_trace` | `fif_pc_trace_pitch` | `fif_pc_trace_pointing` |
+| PC-D | `fif_pc_det` | `fif_pc_det_pitch` | `fif_pc_det_pointing` |
+
+**Default benchmark** covers Mid, Top, Diagonal, Bottom, Left, Right, Side, Small U (`smallU`) and Big U (`bigU`) on R1 (`r1_a30`) and R2 (`r2_a20`). The [nine-route catalogue](../act_map_exp/params/quad_traj_opt/warehouse/warehouse_all.yaml) defines those paths. Keep the seven-route legacy archive intact. Per localizer, 3 modes × 6 objectives × 9 routes × 2 maps gives 324 FIF batches. PIVOT is shared once per map and route, adding 18 batches. The 342 batches represent 34,200 requested poses at 100 per batch. These counts describe the schedule. No full-grid run or scientific validation has been performed here.
+
+The joint mode traces to `3cb32d7`, pitch to `1c77fe3` and the GP-D decoupled prototype to `0c317cf`. The expanded decoupled reader belongs to the integrated harness. The historical commits do not each contain this selector. Compare pitch with joint under the **same** objective, map and route. For decoupling compare frozen lens centers and times. Joint planners solve their own translations and can only be paired by task and time. Treat objectives, maps and frontends as separate conditions.
+
+Native FIF PC-T/D use the camera model, occupancy landmarks, depth and view filtering and the native information potential. Keep them distinct from `pc_trace` and `pc_logdet` on `pc-trace-det`, which use the separate matched multistart search. The `actloc` selector uses Multi, with `actloc_single` available separately. `--baselines all` selects all 18 FIF variants, ActLoc Multi and the two matched PC baselines. Including PIVOT this gives 396 batches per localizer. The No Info smoke archive is a separate control.
+
+Choose one PIVOT comparator with `--pivot native` for continuous SO(3), `--pivot yaw-pitch` for the roll-free version, or `--pivot multistart` for the matched PC search. Specify any subset after `--baselines`. The first two PIVOT modes also support `--visibility none`. Matched PC-Trace and PC-LogDet always use depth and zero continuity weight. The multistart comparator shares the PC search settings. Mixed selections answer different questions. The reports identify whole-trajectory rows and measure center separation relative to PIVOT.
 
 From the FIF repository, preview the exact selection without starting any planner or creating a run.
 
 ```bash
 source ~/fov_ws/warehouse.env
 cd "$FIF_REPO"
-run="$FIF_REPO/act_map_exp/trace_actloc/review-mid-01"
-.actloc/venv/bin/python fov_opt/experiment.py "$run" --pivot multistart --baselines all --dry-run
+run="$FIF_REPO/act_map_exp/trace_actloc/review-fif-01"
+.actloc/venv/bin/python fov_opt/experiment.py "$run" --pivot yaw-pitch --baselines fif --dry-run
+.actloc/venv/bin/python fov_opt/test_experiment.py
 ```
 
-For an actual run, remove `--dry-run` and choose a fresh directory. Use `--datasets r1_a30 r2_a20`, `--routes mid left right side top bottom diagonal` or `--features sift superpoint` to expand coverage. The defaults are R1, Mid and SIFT. By default all fixed-center methods use the saved xyz-only camera positions and timestamps from the matrix. Supply `--xyz` for another 100-pose xyz-only tree. ActLoc uses a forward-grid prior. The two joint GP-D modes require the ROS master and GPInfo server and independently solve the original route task. Left's legacy base requests Position and omits yaw and information costs. The selector generates a run-local Joint base for Left with its own waypoints and the common Mid joint costs. Review this choice before historical comparison. The pitch base adds a pitch cost with the yaw weight. Original catalogues stay intact.
+The preview lists objectives, checkpoint ancestry, input paths, expected counts, ROS nodes and translations to generate. The configuration tests only read metadata, write temporary YAML/JSON and check queue structure. The current instruction is to prepare the harness and wait for the user to choose each validation. The example PIVOT mode is a preview choice. No comparator or results have been approved.
 
-[Build the pointing executables](../warehouse_rebuild/pointing/README.md) and [PC executable](../warehouse_rebuild/pc/README.md) as needed. The prebuilt GP fields originate from SIFT even for SuperPoint evaluation. Every selected plan must pass the time and pose checks before the runner publishes `jobs.json`. The sequential evaluator uses an existing UnrealCV renderer. Each capture requests one image per pose and stops on uniform RGB. Keep the run available for diagnosis after any failed stage.
+SIFT is the default. Use `--features sift superpoint` to select both. Use explicit filters such as `--datasets r1_a30 --routes mid` only for a requested subset and record any omissions. The fixed-center methods reuse seven saved xyz-only paths. The two U paths have catalogue YAML but no saved trajectories here. On a future run, the selector requests each missing U translation once from the GPInfo ROS service with the shared ESDF, Position and `none`. It stores the fresh paths in `translation/planned` and uses identical centers across the requested conditions. An explicit `--xyz` tree must contain every selected path. The harness must stop on missing data instead of silently dropping paths. Do not infer that historical manuscript numbers used all nine routes.
+
+Joint planning needs a ROS master and the selected servers. GP-D and native PC-T/D use `gp_info`, GP-T uses `gp_trace`, Quad-D uses `quadratic_info` and Quad-T uses `quadratic_trace`. The selector generates per-mode YAML under `joint/<dataset>/<mode>`. Left's legacy base requests Position and omits yaw and information costs. As in the previous GP-D selector, the harness generates a run-local Joint base for Left with its own waypoints and Mid's joint costs. Review that choice before claiming historical equivalence. The pitch base adds a pitch cost with the yaw weight. The original catalogues stay intact.
+
+[Build the pointing executables](../warehouse_rebuild/pointing/README.md) and [PC executable](../warehouse_rebuild/pc/README.md) as needed. The native FIF layers originate from SIFT even for SuperPoint evaluation. The two localizers reuse each FIF plan. Review PIVOT’s planning landmark source per frontend. ActLoc uses a forward-grid prior. Every selected plan must pass the time and pose checks before the runner publishes `jobs.json`. For a future approved run, use a fresh directory and omit `--dry-run`. The sequential evaluator uses an existing UnrealCV renderer. Each capture requests one image per pose and stops on uniform RGB. Keep the run available for diagnosis after any failed stage.
 
 ```bash
 .actloc/venv/bin/python fov_opt/compare_baselines.py "$run" --plans-only --output "$run/report"
@@ -61,7 +76,7 @@ The comparator checks requested methods for each selected group. Use `--plans-on
 
 ## Sources and scope
 
-Read the [working PIVOT manuscript](https://www.overleaf.com/project/6a95dd79347f1aacdcb1d1b7), the [revision plan and reviewer comments](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a), and the baseline paper cited in the comparison before changes. The current plan calls for a common pose stream, feasible camera motion, matched visibility inputs and stage timing (AE-2, R1-M3, R2-20/21/23, R10-4). Its proposed decoupled FIF trace objective and sampled-view FIF19 control are distinct from the implemented continuous GP determinant variant. Proposed Patel centroid and orientation matching, forward/side controls, dense search, coarse-to-fine, incremental replay and other items remain in the live plan. Track implementation evidence before calling an item done.
+Read the [working PIVOT manuscript](https://www.overleaf.com/project/6a95dd79347f1aacdcb1d1b7), the [revision plan and reviewer comments](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a), and the baseline paper cited in the comparison before changes. The current plan calls for a common pose stream, feasible camera motion, matched visibility inputs and stage timing (AE-2, R1-M3, R2-20/21/23, R10-4). The new selector includes continuous decoupled Quad-T alongside the other five objectives. Its spline optimizer still differs from the proposed shared orientation solver. The sampled-view FIF19 control is separate. Proposed Patel centroid and orientation matching, forward/side controls, dense search, coarse-to-fine, incremental replay and other items remain in the live plan. Track implementation evidence before calling an item done.
 
 ## Evidence shared across comparisons
 
@@ -71,11 +86,11 @@ The two-map calibration is PINHOLE 640 × 480 with fx = fy = 320 and 90° horizo
 
 The matrix original pass allowed a same-pose retry on a uniform image. The recaptured version replaced 1,284 fixed-center images plus 17 shared FIF images, affecting 1,318 of 11,600 scores. These are paired versions of the same requests. The sequential PC experiment uses one image request per pose and stops on uniform RGB. Record which capture policy supports every table. Cross-method end-to-end runtime, fully split stage timing and physical camera limits remain open. For historical equivalence, confirm routes, initialization, cone schedule, continuity weight, landmark list and visibility source against the original final configs. [Capture ledger](../warehouse_rebuild/actloc/matrix/results/capture_quality.csv) · [Historical audit](../warehouse_rebuild/HISTORICAL_COMMAND_REVIEW.md)
 
-The seven-route native full protocol also defines PC-D/T, GP-D/T and Quad-D/T as whole-trajectory methods. Treat their configuration as staged until a run supplies a complete result ledger. Fixed-center PC-Trace and PC-LogDet have separate dossiers above. The native FIF runs share source history with the pitch extension. For the yaw/pitch comparison use the sibling PIVOT source at `8464574`. Retain the original executable and identify the binary actually used in each run.
+**Harness verification only** · The selector tests check YAML, ROS node mappings, layer paths, both map IDs, unique queue paths and counts. They provide no evidence of solver convergence, derivative accuracy, path feasibility, renderer health or localization quality. Before each approved review, inspect the original joint, pitch and decoupled source pins, confirm the actual binaries and capture their versions. Use the PIVOT source at `8464574` for yaw/pitch and identify any differences from the installed executable. Retain original archives and record future evidence links in the corresponding mode folder with objective, map, route and frontend.
 
 ## Maintaining a baseline
 
-Each named folder is the entry point for its formulation, implementation, runs, sanity evidence and current results. The run links reach the original data in place. Shared experiments keep one copy of the frames and databases, including relative COLMAP image paths. The seven-route matrix uses Bottom, Diagonal, Left, Mid, Right, Side and Top, 100 timed positions per route. Record the actual subset per experiment.
+Each named folder is the entry point for its formulation, implementation, runs, sanity evidence and current results. The run links reach the original data in place. Shared experiments keep one copy of the frames and databases, including relative COLMAP image paths. The archived seven-route matrix omits Small U and Big U. Record the actual subset per experiment and list missing cells against the nine-route target.
 
 1. State the scientific question and identify the matching PIVOT variant, baseline paper/version, equation, adaptation, revision-plan item and reviewer IDs. Record repo/branch/commit for both planners and any local source differences needed to reproduce a binary.
 2. Record every input and producer, map version, environment, route, calibration, pose convention, limits, time grid, seed, hardware, threads and ground-truth access. Distinguish visual landmark map, visibility geometry, and collision ESDF. The warehouse uses a released FIF depth layer for PIVOT visibility and Voxblox ESDF for translation clearance. Verify upstream generation before attributing the depth layer to a particular producer.

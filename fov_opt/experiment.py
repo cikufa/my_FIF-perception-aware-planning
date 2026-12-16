@@ -1,4 +1,4 @@
-"""Plan one warehouse experiment with PIVOT and a chosen subset of six baselines.
+"""Plan one warehouse experiment with PIVOT and selected warehouse baselines.
 
 Run from the configured FIF checkout. --dry-run prints the selection without
 loading a planner, starting ROS, staging assets, or creating an output folder.
@@ -16,46 +16,43 @@ from time import perf_counter
 
 import numpy as np
 
-from compare_baselines import BASELINES, JOINT
-
 REPO = Path(__file__).resolve().parents[1]
 WAREHOUSE = REPO / "warehouse_rebuild"
 sys.path[:0] = [str(WAREHOUSE), str(WAREHOUSE / "pointing"), str(WAREHOUSE / "actloc/matrix")]
-from jobs import FEATURES, MAPS, ROUTES, check_plan
-from prepare_run import joint_selection
+from fif_variants import BASELINES, GROUPS, MODE, MODES, NODES, OBJECTIVE, PINS, expand, layer_path
+from jobs import FEATURES, MAPS, ROUTES as ARCHIVE_ROUTES, check_plan
+from prepare_run import joint_selection, plan_selection, read_yaml
+
+ROUTES = (*ARCHIVE_ROUTES, "smallU", "bigU")
 
 CATALOGUE = REPO / "act_map_exp/params/quad_traj_opt/warehouse"
 PC = ("pc_trace", "pc_logdet")
 ACTLOC = ("actloc", "actloc_single")
-FIF_PINS = {
-    "fif_gp_det": "3cb32d75bb7091a5e1effa165573a04fe39c2a26",
-    "fif_gp_det_pitch": "1c77fe36b8088e0e370e65ac11e0341d4b0b8543",
-    "fif_pointing": "0c317cf1f286bc1481fead36bc9e73df27e3e986",
-}
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Fresh experiment directory")
-    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", "all"),
-                        required=True, help="all selects the six primary baselines, including ActLoc Multi")
+    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *GROUPS),
+                        required=True, help="fif selects all 18 FIF variants. all also includes "
+                        "ActLoc Multi and both matched PC methods.")
     parser.add_argument("--pivot", choices=("native", "yaw-pitch", "multistart"), required=True)
     parser.add_argument("--visibility", choices=("depthmap", "none"), default="depthmap")
     parser.add_argument("--features", nargs="+", choices=FEATURES, default=["sift"])
-    parser.add_argument("--datasets", nargs="+", choices=MAPS, default=["r1_a30"])
-    parser.add_argument("--routes", nargs="+", choices=ROUTES, default=["mid"])
+    parser.add_argument("--datasets", nargs="+", choices=MAPS, default=list(MAPS))
+    parser.add_argument("--routes", nargs="+", choices=ROUTES, default=list(ROUTES))
     parser.add_argument("--matrix", type=Path, default=REPO / "act_map_exp/trace_actloc/matrix")
-    parser.add_argument("--xyz", type=Path, help="Alternate xyz-only trajectory tree")
+    parser.add_argument("--xyz", type=Path, help="Complete alternate xyz-only tree for selected routes")
     parser.add_argument("--starts", type=int, choices=range(1, 7), default=3)
     parser.add_argument("--sigma", type=float, default=1.)
     parser.add_argument("--epsilon", type=float, default=1e-6)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if args.baselines == ["all"]:
-        args.baselines = list(BASELINES)
-    elif "all" in args.baselines:
-        parser.error("Use all by itself or list individual policies.")
-    for items in (args.baselines, args.routes, args.datasets, args.features):
+    try:
+        args.baselines = expand(args.baselines)
+    except ValueError as error:
+        parser.error(str(error))
+    for items in (args.routes, args.datasets, args.features):
         if len(set(items)) != len(items):
             parser.error("Duplicate selection in " + str(items))
     if args.pivot == "multistart" and args.visibility != "depthmap":
@@ -63,6 +60,7 @@ def parse_args():
     if not all(np.isfinite(x) and x > 0 for x in (args.sigma, args.epsilon)):
         parser.error("Expected positive finite sigma and epsilon.")
     args.matrix = args.matrix.resolve()
+    args.allow_catalogue_xyz = args.xyz is None
     args.xyz = (args.xyz or args.matrix / "sift_r1_a30/traj_opt").resolve()
     args.output = args.output.resolve()
     return args
@@ -75,16 +73,86 @@ def provenance(repo):
     return dict(commit=revision, tracked_source_diff_sha256=hashlib.sha256(diff).hexdigest() if diff else None)
 
 
-def plan_joint(root, dataset, method, routes):
-    directory = root / "joint" / dataset / method
-    directory.mkdir(parents=True)
-    names = ["warehouse_" + route for route in routes]
-    joint_selection(directory, CATALOGUE, names, ["gp_det"], method == "fif_gp_det_pitch", force_joint=True)
+def route_path(route):
+    name = "warehouse_" + route
+    return Path(name) / (name + "_none")
+
+
+def describe(args):
+    """Resolve the cross product without loading fields or invoking any planner."""
+    pivot = "pivot" if args.pivot == "multistart" else "optimized_" + args.visibility
+    fif = {name: dict(mode=MODE[name], objective=OBJECTIVE[name], history=PINS[MODE[name]])
+           for name in args.baselines if name in MODE}
+    for item in fif.values():
+        obj = item["objective"]
+        item["layers"] = {ds: str(layer_path(REPO / "act_map_exp/exp_data", ds, obj))
+                          for ds in args.datasets}
+    generate = []
+    inputs = {}
+    for route in args.routes:
+        path = route_path(route) / "stamped_Twc.txt"
+        source = args.xyz / path
+        # The archived seven paths stay immutable. Never silently replace a
+        # missing path in an explicit --xyz tree with a different planner.
+        if args.allow_catalogue_xyz and route not in ARCHIVE_ROUTES and not source.exists():
+            generate.append(route)
+            source = args.output / "translation/planned" / path
+        inputs[route] = str(source)
+    nodes = {NODES[item["objective"]] for item in fif.values() if item["mode"] != "fif_decoupled"}
+    if generate:
+        nodes.add("gp_info")
+    groups = len(args.routes) * len(args.datasets) * len(args.features)
+    batches = groups * (1 + len(args.baselines))
+    return dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
+                datasets=args.datasets, routes=args.routes, features=args.features,
+                matrix=str(args.matrix), xyz=str(args.xyz), xyz_inputs=inputs, generate_xyz=generate,
+                ros_nodes=sorted(nodes), starts=args.starts, sigma=args.sigma, epsilon=args.epsilon,
+                fif_history={name: item["history"] for name, item in fif.items()}, fif=fif,
+                coverage=dict(fif_batches=groups * len(fif), pivot_batches=groups,
+                              total_batches=batches, total_queries=100 * batches), command=sys.argv)
+
+
+def run_ros(directory, dataset, nodes):
     command = [REPO.parent / "tools/warehouse-bionic", "bash", WAREHOUSE / "pointing/plan_joint.sh",
-               dataset, directory]
+               dataset, directory, *sorted(set(nodes))]
     with (directory / "planner.log").open("w") as log:
         subprocess.run(command, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, check=True)
     return directory / "planned"
+
+
+def prepare_xyz(root, config):
+    inputs = {route: Path(path) for route, path in config["xyz_inputs"].items()}
+    for route, path in inputs.items():
+        if route not in config["generate_xyz"] and not path.is_file():
+            raise FileNotFoundError(path)
+    if config["generate_xyz"]:
+        directory = root / "translation"
+        directory.mkdir()
+        names = ["warehouse_" + route for route in config["generate_xyz"]]
+        plan_selection(directory / "plan_variants.yaml", CATALOGUE, names, ["none"], "_xyz_only")
+        # Position-only uses the common ESDF. Load one requested map just once.
+        run_ros(directory, config["datasets"][0], ["gp_info"])
+    return inputs
+
+
+def plan_joint(root, dataset, mode, objectives, routes):
+    directory = root / "joint" / dataset / mode
+    directory.mkdir(parents=True)
+    names = ["warehouse_" + route for route in routes]
+    joint_selection(directory, CATALOGUE, names, objectives, mode == "fif_pitch", force_joint=True)
+    nodes = []
+    for obj in objectives:
+        variation = read_yaml(CATALOGUE / "variations" / (obj + ".yaml"))
+        if variation["type"] != obj or variation["node"] != "quad_traj_opt_" + NODES[obj]:
+            raise ValueError("Unexpected FIF variation or ROS node for " + obj)
+        nodes.append(NODES[obj])
+    return run_ros(directory, dataset, nodes)
+
+
+def expected_jobs(config):
+    return [str(Path(feature + "_" + dataset) / "traj_opt_xyz" / route_path(route) / method)
+            for dataset in config["datasets"] for feature in config["features"]
+            for route in config["routes"] for method in [config["pivot"], *config["baselines"]]]
 
 
 def plan(args, config):
@@ -92,11 +160,14 @@ def plan(args, config):
     from pc import plan as pc
 
     root = args.output
-    paths = pointing.stage(root, args.matrix, args.xyz, args.routes, args.datasets, args.features)
+    root.mkdir(parents=True)
     (root / "experiment.json").write_text(json.dumps(config, indent=2) + "\n")
+    inputs = prepare_xyz(root, config)
+    paths = pointing.stage(root, args.matrix, args.xyz, args.routes, args.datasets, args.features,
+                           xyz_inputs=inputs, fields=config["fif"])
     settings = root / "pointing.json"
     metadata = json.loads(settings.read_text())
-    metadata["pivot_mode"] = args.pivot
+    metadata.update(pivot_mode=args.pivot, xyz_inputs=config["xyz_inputs"])
     settings.write_text(json.dumps(metadata, indent=2) + "\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FOV_OPT_", "PC_"))}
     lib = REPO.parent / "tools/bionic-root/usr/lib"
@@ -108,23 +179,27 @@ def plan(args, config):
     jobs = []
     for dataset in args.datasets:
         runs = [root / (feature + "_" + dataset) for feature in args.features]
-        # The GP field is SIFT-derived. Plan once per map and reuse the exact
-        # trajectory across localizers, even when SuperPoint is requested alone.
-        for method in JOINT:
-            if method in selected:
-                plans = plan_joint(root, dataset, method, args.routes)
-                for path in paths:
-                    route = path.parent.name
+        # Native FIF uses the released SIFT layers for both localization frontends.
+        for mode in ("fif_joint", "fif_pitch"):
+            methods = {m: obj for m, obj in MODES[mode].items() if m in selected}
+            if not methods:
+                continue
+            plans = plan_joint(root, dataset, mode, list(methods.values()), args.routes)
+            for path in paths:
+                route = path.parent.name
+                for method, obj in methods.items():
                     for run in runs:
-                        shutil.copytree(plans / route / (route + "_gp_det"),
+                        shutil.copytree(plans / route / (route + "_" + obj),
                                         run / "traj_opt_xyz" / path / method)
-        if "fif_pointing" in selected:
-            with closing(pointing.fif.Field(dataset, env)) as field:
+        for method, obj in MODES["fif_decoupled"].items():
+            if method not in selected:
+                continue
+            with closing(pointing.fif.Field(dataset, env, obj)) as field:
                 for path in paths:
                     source = runs[0] / "traj_opt_xyz" / path
-                    pointing.fif.plan(field, np.loadtxt(source / "stamped_Twc.txt"), source / "fif_pointing")
+                    pointing.fif.plan(field, np.loadtxt(source / "stamped_Twc.txt"), source / method)
                     for run in runs[1:]:
-                        shutil.copytree(source / "fif_pointing", run / "traj_opt_xyz" / path / "fif_pointing")
+                        shutil.copytree(source / method, run / "traj_opt_xyz" / path / method)
         for run in runs:
             sources = [run / "traj_opt_xyz" / path for path in paths]
             if args.pivot != "multistart":
@@ -144,13 +219,7 @@ def plan(args, config):
 
 def main():
     args = parse_args()
-    pivot = "pivot" if args.pivot == "multistart" else "optimized_" + args.visibility
-    config = dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
-                  datasets=args.datasets, routes=args.routes, features=args.features,
-                  matrix=str(args.matrix), xyz=str(args.xyz), starts=args.starts,
-                  sigma=args.sigma, epsilon=args.epsilon,
-                  fif_history={name: FIF_PINS[name] for name in args.baselines if name in FIF_PINS},
-                  command=sys.argv)
+    config = describe(args)
     if args.pivot != "multistart" and set(PC).intersection(args.baselines):
         print(f"PC uses depth, {args.starts} starts and zero continuity. "
               "Choose --pivot multistart for the matched objective comparison.", file=sys.stderr)
@@ -164,6 +233,8 @@ def main():
     config["source"] = {"fif": provenance(REPO), "pivot": provenance(os.environ["PIVOT_REPO"])}
     start = perf_counter()
     jobs = plan(args, config)
+    if jobs != expected_jobs(config) or len(set(jobs)) != config["coverage"]["total_batches"]:
+        raise ValueError("Planned jobs do not match the requested comparison matrix")
     config["planning_with_staging_s"] = perf_counter() - start
     (args.output / "experiment.json").write_text(json.dumps(config, indent=2) + "\n")
     # Publish the evaluation queue only once every selected plan is complete.

@@ -90,7 +90,7 @@ def joint_selection(run, catalogue, names, variations, camera_pitch, force_joint
     for name in names:
         base = read_yaml(catalogue / (name + "_base.yaml"))
         if force_joint and base["ceres_opt_type"] != "Joint":
-            # Left's legacy base is position-only. For explicit GP-D requests
+            # Left's legacy base is position-only. For explicit joint requests
             # use the same joint costs as the other routes, retaining Left's geometry.
             if name != "warehouse_left":
                 raise ValueError("Unexpected joint planning mode for " + name)

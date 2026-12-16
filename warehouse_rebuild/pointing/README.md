@@ -1,5 +1,7 @@
 # Warehouse rotation-only comparison
 
+Use the [integrated selector](../../comparisons/README.md#full-fif-scope) for all six decoupled FIF objectives on nine routes and both maps. The standalone `run.py` below retains the earlier GP-D pilot and seven-route archive defaults. The integrated harness selects GP and quadratic trace/information layers by map, or native point-cloud evaluation from the GPInfo occupancy layer with depth, view and camera filters. Each objective gets its own threshold and `fif.json`. None of the additional variants has passed scientific review.
+
 Run one position-only polynomial solve per route. The camera translations in
 `stamped_Twc.txt` already include the 0.3 m body-to-camera offset. Freeze those
 world coordinates and timestamps before changing orientation. Reapplying the

@@ -3,7 +3,7 @@
 
 Pass one or more matrix roots. By default compare PIVOT with all available
 methods in each group. --baselines selects method folder names, for example
-pc_trace pc_logdet actloc actloc_single fif_pointing fif_gp_det fif_gp_det_pitch. Use --pivot optimized_depthmap
+fif_joint, fif_pitch, fif_decoupled, fif or individual names. Use --pivot optimized_depthmap
 for older matrices. Use --plans-only before running localization.
 """
 import argparse
@@ -16,8 +16,8 @@ import sys
 
 import numpy as np
 
-JOINT = ("fif_gp_det", "fif_gp_det_pitch")
-BASELINES = (*JOINT, "fif_pointing", "actloc", "pc_trace", "pc_logdet")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "warehouse_rebuild"))
+from fif_variants import JOINT, MODE, OBJECTIVE, expand
 
 
 def write(path, records):
@@ -102,6 +102,7 @@ def summarize(folder, group, reference, plans_only):
     axes /= norm[:, None]
     step = np.degrees(np.arccos(np.clip((axes[1:]*axes[:-1]).sum(axis=1), -1, 1)))
     info = dict(features=group[0], dataset=group[1], route=group[2], method=folder.name,
+                fif_mode=MODE.get(folder.name, ""), fif_objective=OBJECTIVE.get(folder.name, ""),
                 comparison="whole_trajectory" if joint else "fixed_center",
                 source=str(folder.absolute()))
     visible = [""] * len(raw)
@@ -166,7 +167,7 @@ def main():
         config = json.loads((args.roots[0] / "experiment.json").read_text())
         if args.pivot is None:
             args.pivot = config["pivot"]
-        if args.baselines is None:
+        if args.baselines is None or args.baselines == ["all"]:
             args.baselines = config["baselines"]
         if not args.features:
             args.features = config["features"]
@@ -178,6 +179,11 @@ def main():
     args.features = args.features or ["sift"]
     if args.baselines == ["all"]:
         args.baselines = None
+    elif args.baselines:
+        try:
+            args.baselines = expand(args.baselines)
+        except ValueError as error:
+            parser.error(str(error))
     groups = defaultdict(dict)
     for root in args.roots:
         if not root.is_dir():

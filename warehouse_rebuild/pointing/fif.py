@@ -1,6 +1,7 @@
-"""Fit two quintic splines using only angular gradients of the frozen GP-D field."""
+"""Fit two quintic splines using only angular gradients of a native warehouse FIF objective."""
 import json
 import subprocess
+import sys
 from time import perf_counter
 
 import numpy as np
@@ -9,19 +10,33 @@ from scipy.optimize import minimize
 
 from angles import REPO, extract, save
 
+sys.path.insert(0, str(REPO / "warehouse_rebuild"))
+from fif_variants import layer_path
+
 
 class Field:
-    def __init__(self, dataset, env):
-        layer = REPO / f"act_map_exp/exp_data/warehouse_FIF/gp_info_{dataset}/gp_info_layer.protobuf"
+    def __init__(self, dataset, env, objective="gp_det"):
+        self.objective = objective
+        data = REPO / "act_map_exp/exp_data"
+        self.layer = layer_path(data, dataset, objective)
+        if not self.layer.is_file():
+            raise FileNotFoundError(self.layer)
         self.process = subprocess.Popen(
-            [REPO / ".actloc/bin/fif_field", REPO / "act_map/params/fov_approximator_gp/fov45_fs70_lm1000_k15", layer],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
-        self.threshold = float(self.process.stdout.readline())
+            [REPO / ".actloc/bin/fif_field", REPO / "act_map/params/fov_approximator_gp/fov45_fs70_lm1000_k15",
+             self.layer, objective, data], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            self.threshold = float(self.process.stdout.readline())
+            if not np.isfinite(self.threshold) or self.threshold <= 0:
+                raise ValueError("Invalid threshold for " + objective)
+        except ValueError:
+            self.close()
+            raise
 
     def close(self):
         self.process.stdin.close()
+        self.process.stdout.close()
         if self.process.wait():
-            raise RuntimeError("GP-D field worker failed")
+            raise RuntimeError(f"{self.objective} field worker failed. Rebuild pointing/build.sh")
 
     def query(self, xyz, angles):
         stream = self.process.stdin
@@ -30,7 +45,7 @@ class Field:
         stream.flush()
         data = np.array([list(map(float, self.process.stdout.readline().split())) for _ in xyz])
         if data.shape != (len(xyz), 4) or not np.isfinite(data).all() or not data[:, 0].any():
-            raise ValueError("Invalid GP-D response or no field coverage")
+            raise ValueError(f"Invalid {self.objective} response or no field coverage")
         return data
 
 
@@ -72,12 +87,13 @@ def plan(field, raw, folder):
     angles = unpack(result.x)
     cost = objective(result.x)[0]
     if not np.isfinite(cost) or cost > initial_cost + 1e-7:
-        raise RuntimeError(f"Invalid GP-D cost {initial_cost} -> {cost}")
+        raise RuntimeError(f"Invalid FIF cost {initial_cost} -> {cost}")
     valid = field.query(xyz, angles)[:, 0].astype(bool)
     stats = dict(initial_cost=initial_cost, final_cost=cost, iterations=result.nit,
                  converged=bool(result.success), message=str(result.message),
                  missing_samples=np.flatnonzero(~valid).tolist(), threshold=field.threshold,
                  pointing_s=perf_counter()-start)
+    stats.update(objective=field.objective, layer=str(field.layer))
     save(folder, raw, angles)
     spline = make_interp_spline(t, angles, k=5)
     np.savez(folder / "polynomial.npz", knots=spline.t, coefficients=spline.c, degree=spline.k)

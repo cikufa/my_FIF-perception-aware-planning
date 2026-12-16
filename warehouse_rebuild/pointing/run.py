@@ -27,8 +27,8 @@ DATA = REPO / "act_map_exp/exp_data"
 RELEASE = REPO / ".actloc/ActLoc"
 
 
-def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES):
-    root.mkdir(parents=True)
+def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES, *, xyz_inputs=None, fields=None):
+    """Stage a fresh run. The caller reserves root before preparing any missing translations."""
     (root / "logs").mkdir()
     (root / "reference.h5").symlink_to(matrix / "reference.h5")
     common = root / "sift_r1_a30/traj_opt"
@@ -36,7 +36,8 @@ def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES):
     for suffix in routes:
         route = "warehouse_" + suffix
         path = Path(route) / (route + "_none")
-        raw = np.loadtxt(xyz / path / "stamped_Twc.txt")
+        source = xyz_inputs[suffix] if xyz_inputs is not None else xyz / path / "stamped_Twc.txt"
+        raw = np.loadtxt(source)
         angles.save(common / path, raw, angles.forward(raw))
         paths.append(path)
     for ds in datasets:
@@ -54,7 +55,11 @@ def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES):
                 shutil.copytree(original / "reference", reference)
             shutil.copytree(common, run / "traj_opt_xyz")
     config = dict(routes=routes, xyz=str(xyz), matrix=str(matrix), initial="level camera path tangent",
-                  field="GP-D (SIFT)", actloc_grid=[6, 18])
+                  actloc_grid=[6, 18])
+    if fields is None:
+        config["field"] = "GP-D (SIFT)"
+    else:
+        config["fif"] = fields
     (root / "pointing.json").write_text(json.dumps(config, indent=2) + "\n")
     return paths
 
@@ -139,6 +144,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith("FOV_OPT_")}
     lib = REPO.parent / "tools/bionic-root/usr/lib"
     env["LD_LIBRARY_PATH"] = f"{lib}/x86_64-linux-gnu:{lib}"
+    root.mkdir(parents=True)
     paths = stage(root, matrix, xyz, args.routes)
     for ds in MAPS:
         with closing(fif.Field(ds, env)) as field:

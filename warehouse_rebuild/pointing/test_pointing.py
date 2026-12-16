@@ -39,6 +39,8 @@ class PointingTests(unittest.TestCase):
 
         class Field:
             threshold = 1.
+            objective = "synthetic"
+            layer = "synthetic"
 
             def query(self, centers, views):
                 np.testing.assert_array_equal(centers, raw[:, [4, 8, 12]])
