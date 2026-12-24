@@ -1,5 +1,6 @@
 """Warehouse localization explorer. Start with run.sh."""
 
+import base64
 from html import escape
 import json
 
@@ -10,6 +11,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import data as d
+import overhead
 
 st.set_page_config(
     page_title="PIVOT | Localization", page_icon="◈", layout="wide", initial_sidebar_state="expanded"
@@ -43,6 +45,129 @@ div[role=radiogroup]{padding:3px 0;gap:1rem}
 </style>""",
     unsafe_allow_html=True,
 )
+
+def saved_runs():
+    """Keep acquisitions separate, including incomplete runs without a report."""
+    runs = {}
+    if d.ROOT.exists():
+        runs[d.ROOT.name] = d.ROOT
+    archive = d.REPO / "act_map_exp/trace_actloc"
+    for parent in (d.REPO.parent / "runs", archive):
+        if not parent.is_dir():
+            continue
+        for root in sorted(parent.iterdir(), reverse=True):
+            if root in runs.values() or not root.is_dir():
+                continue
+            if any((root / f).is_file() for f in (
+                    "experiment.json", "pointing.json", "jobs.json", "trajopt_pipeline.yaml",
+                    "query_summary.csv", "report/planning.csv", "validation_summary.json")):
+                runs[parent.name + " / " + root.name] = root
+            if (root / "recovery/report").is_dir():
+                runs[root.name + " · recaptured"] = root / "recovery"
+    if (d.ROOT / "recovery/report").is_dir():
+        runs[d.ROOT.name + " · recaptured"] = d.ROOT / "recovery"
+    return runs
+
+
+def saved_details(root):
+    st.header(root.name if root.name != "recovery" else root.parent.name + " · recaptured")
+    st.caption(str(root))
+    manifest = root / "experiment.json"
+    if d.nonempty(manifest):
+        try:
+            config = json.loads(manifest.read_text())
+            st.write("PIVOT · " + config.get("pivot_mode", config.get("pivot", "unspecified"))
+                     + "  /  " + ", ".join(config.get("baselines", [])))
+            st.caption("Planning map · {}   /   Localization · {}   /   Routes · {}".format(
+                config.get("planning_feature", "unspecified"), ", ".join(config.get("features", [])),
+                ", ".join(config.get("routes", []))))
+        except (ValueError, OSError):
+            st.warning("The experiment manifest is incomplete.")
+    st.caption("Saved files only. Missing scores can mean a partial run. Check the capture version before comparing.")
+    reports = [root / f for f in ("report/metrics.csv", "report/queries.csv", "report/planning.csv",
+                                    "query_summary.csv", "actloc_summary.csv")]
+    for folder in (root / "report", root / "report/interim"):
+        reports.extend(sorted(folder.glob("*.csv")))
+    reports = [p for p in dict.fromkeys(reports) if d.nonempty(p)]
+    if reports:
+        path = st.selectbox("Report", reports, key=f"reports:{root}",
+                            format_func=lambda p: str(p.relative_to(root)))
+        try:
+            frame = pd.read_csv(path)
+            st.dataframe(frame, hide_index=True, use_container_width=True)
+            st.download_button("Download " + path.name, path.read_bytes(), file_name=path.name)
+        except (ValueError, OSError) as error:
+            st.warning(str(error))
+    else:
+        st.info("No summary table saved for this run.")
+    query_path = root / "report/queries.csv"
+    if d.nonempty(query_path):
+        query_table = pd.read_csv(query_path)
+        group_columns = ["features", "dataset", "route", "method"]
+        error_columns = ["translation_m", "rotation_deg"]
+        if set(group_columns + error_columns).issubset(query_table.columns):
+            rows = []
+            for key, group in query_table.groupby(group_columns):
+                e = group[error_columns].to_numpy(float)
+                paper = d.paper_metrics(e)
+                rows.append(dict(zip(group_columns, key), requested=len(e),
+                                 **paper,
+                                 joint_success_1m_10deg=(d.outcomes(e, d.PAPER_LIMIT) == "Pass").mean()))
+            if rows:
+                st.subheader("Paper metrics by route")
+                paper_frame = pd.DataFrame(rows)
+                st.caption("Rates use all reported queries in each completed batch. "
+                           "Mean errors include every finite registered pose.")
+                st.dataframe(paper_frame, hide_index=True, use_container_width=True,
+                             column_config={name: st.column_config.NumberColumn(format="percent")
+                                            for name in ("registration_failure_rate",
+                                                         "translation_overflow_rate",
+                                                         "rotation_overflow_rate",
+                                                         "joint_success_1m_10deg")})
+                download_data = paper_frame.to_csv(index=False).encode()
+                st.download_button("Download paper metrics", download_data,
+                                   file_name="paper_metrics.csv")
+    folders = sorted({p.parent for pattern in (
+        "*/traj_opt_xyz/warehouse_*/*_none/*/stamped_Twc.txt",
+        "fif/*/traj_opt_xyz/warehouse_*/*_none/*/stamped_Twc.txt",
+        "traj_opt/warehouse_*/*/stamped_Twc.txt", "traj_opt_xyz/warehouse_*/*/*/stamped_Twc.txt",
+        "planned/*/*/stamped_Twc.txt",
+    ) for p in root.glob(pattern)})
+    scopes = [root, root / "report"]
+    selected = root
+    if folders:
+        selected = st.selectbox("Batch", folders, key=f"batches:{root}", format_func=lambda p:
+                                " / ".join(s for s in p.relative_to(root).parts
+                                           if s != "traj_opt_xyz" and not s.endswith("_none")))
+        scopes.extend([selected, selected.parents[3]] if len(selected.relative_to(root).parts) >= 5
+                      else [selected])
+    extensions = {".json", ".yaml", ".csv", ".txt"}
+    files = {p for folder in scopes for p in folder.glob("*")
+             if (p.suffix in extensions or p.name == "camera.env")
+             and d.nonempty(p) and p.stat().st_size < 10_000_000}
+    if files:
+        ordered = sorted(files, key=lambda p: (p != manifest, p.name, str(p)))
+        path = st.selectbox("Run settings, timing and batch files", ordered,
+                            key=f"files:{selected}",
+                            format_func=lambda p: str(p.relative_to(root)))
+        try:
+            if path.suffix == ".json":
+                st.json(json.loads(path.read_text()), expanded=False)
+            elif path.suffix == ".csv":
+                st.dataframe(pd.read_csv(path), hide_index=True, use_container_width=True)
+            else:
+                st.code(path.read_text(), language="yaml" if path.suffix == ".yaml" else "text")
+        except (ValueError, OSError) as error:
+            st.warning(str(error))
+
+
+runs = saved_runs()
+interactive = "Frame inspector and comparisons"
+default_details = d.nonempty(d.ROOT / "experiment.json")
+choice = st.sidebar.selectbox("Saved results", [interactive, *runs], index=int(default_details))
+if choice != interactive:
+    saved_details(runs[choice])
+    st.stop()
 
 available = d.has_recovery()
 corrected = False
@@ -81,7 +206,8 @@ with st.sidebar:
     )
     threshold = st.selectbox("Success threshold", list(d.THRESHOLDS))
     limit = d.THRESHOLDS[threshold]
-    st.caption("Both errors must be below the limits. Missing poses count as failures.")
+    st.caption("Joint success requires both errors strictly below the selected limits. "
+               "Paper overflow is measured separately above 1 m and 10°. All finite errors enter paper means.")
     if available:
         st.selectbox(
             "Capture version",
@@ -109,7 +235,7 @@ with st.sidebar:
             if d.POINTING else "PIVOT and ActLoc share the xyz path. FIF GP-D optimizes its own path. FIF views are available for the mid route on R1. Additional native FIF runs can be loaded at launch."
         )
         st.caption(
-            "Outside limits means a returned pose exceeds at least one threshold. Miss means no pose was registered. Pending frames are never counted as failures."
+            "Outside limits means a returned pose reaches or exceeds at least one selected joint threshold. Miss means no pose was registered. Pending frames are never counted as failures."
         )
 
 all_fronts = d.FRONTS if front == "both" else [front]
@@ -168,6 +294,10 @@ def frame_page():
         )
     payload = dict(
         views=raw,
+        overhead=dict(
+            image="data:image/webp;base64," + base64.b64encode((d.HERE / "warehouse.webp").read_bytes()).decode(),
+            left=overhead.LEFT, top=overhead.TOP, width=overhead.WIDTH, height=overhead.HEIGHT,
+        ),
         limit=limit,
         route=route,
         dataset=dataset,
@@ -379,6 +509,11 @@ def benchmark():
     metric = st.selectbox(
         "Heatmap metric",
         [
+            "registration_failure_rate",
+            "translation_overflow_rate",
+            "rotation_overflow_rate",
+            "mean_m",
+            "mean_deg",
             "success",
             "missed",
             "original_uniform",
@@ -391,7 +526,12 @@ def benchmark():
             "max_step",
         ],
         format_func=lambda x: {
-            "success": "Success rate",
+            "registration_failure_rate": "Registration failure rate (paper Table I)",
+            "translation_overflow_rate": "Finite translation > 1 m (paper Fig. 7)",
+            "rotation_overflow_rate": "Finite rotation > 10° (paper Fig. 7)",
+            "mean_m": "Mean registered translation (m)",
+            "mean_deg": "Mean registered rotation (°)",
+            "success": "Joint localization success rate",
             "missed": "Unregistered queries",
             "original_uniform": "Original uniform frames",
             "outside": "Poses outside limits",
@@ -403,6 +543,7 @@ def benchmark():
             "max_step": "Maximum pointing step (°)",
         }[x],
     )
+    is_rate = metric == "success" or metric.endswith("_rate")
     h = stats.pivot(index="series", columns="route", values=metric).reindex(columns=d.ROUTES)
     titles = [r[10:].title() for r in h.columns]
     heat = go.Figure(
@@ -411,11 +552,11 @@ def benchmark():
             y=h.index,
             z=h.values,
             zmin=0,
-            zmax=1 if metric == "success" else None,
+            zmax=1 if is_rate else None,
             colorscale=["#f2f6fa", "#9fdad0", "#137e78"]
             if metric == "success"
             else ["#f4f6fa", "#ffcc9b", "#be4557"],
-            texttemplate="%{z:.0%}" if metric == "success" else "%{z:.3g}",
+            texttemplate="%{z:.1%}" if is_rate else "%{z:.3g}",
             xgap=4,
             ygap=4,
             showscale=False,
@@ -464,6 +605,7 @@ def totals(stats, ready, methods, title, file):
             e = np.vstack([d.query_data(v)[1] for v in matches])
             outcome = d.outcomes(e, limit)
             passed = e[outcome == "Pass"]
+            paper = d.paper_metrics(e)
             aggregates.append(
                 dict(
                     Features=f,
@@ -476,6 +618,11 @@ def totals(stats, ready, methods, title, file):
                     Miss=int((outcome == "Miss").sum()),
                     Success=round(100 * len(passed) / len(e), 2),
                     **{
+                        "Registration failure (%)": 100 * paper["registration_failure_rate"],
+                        "Translation > 1 m (%)": 100 * paper["translation_overflow_rate"],
+                        "Rotation > 10° (%)": 100 * paper["rotation_overflow_rate"],
+                        "Mean registered (m)": paper["mean_m"],
+                        "Mean registered (°)": paper["mean_deg"],
                         "Mean pass (m)": np.mean(passed[:, 0]) if len(passed) else None,
                         "Mean pass (°)": np.mean(passed[:, 1]) if len(passed) else None,
                     },
@@ -501,7 +648,7 @@ def totals(stats, ready, methods, title, file):
 def per_route(stats):
     st.subheader("Per-route measurements")
     st.caption(
-        "Pass means are conditional on the selected threshold. Registered means include gross errors. Pointing steps are angles between successive optical axes."
+        "Paper metrics use all requests for failure and separate overflow rates, and all finite registered poses for error statistics. Joint success uses the selected strict thresholds. Pass means are conditional on joint success. Pointing steps are angles between successive optical axes."
     )
     st.dataframe(stats.drop(columns="series"), hide_index=True, use_container_width=True)
     download(stats.drop(columns="series"), "Download measurements", "measurements")

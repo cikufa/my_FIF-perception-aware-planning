@@ -1,5 +1,9 @@
 # PIVOT localization viewer
 
+Run `~/fov_ws/pivot viewer` from any FIFVM directory and open the printed URL. The launcher chooses a free loopback port starting at 8501. From the checkout, `./pivot viewer` is equivalent.
+
+**Saved results** lists reports, manifests, settings and timing files from recognizable runs under `~/fov_ws/runs` and `act_map_exp/trace_actloc`. Select a batch to inspect its files. Runs with missing summaries can still contain planning evidence. **Frame inspector and comparisons** uses the supported image series described below. To open a specific selector directory directly, pass it after `viewer`.
+
 The [evaluation guide](../localization/README.md) explains where each frame and score came from, which comparisons share camera positions and [which controls are still needed](../localization/README.md#10-fairness-decisions).
 
 [Open the viewer in the warehouse VM](http://127.0.0.1:8501). If it is stopped, run the following from the repository root. The setup script uses uv to create an isolated Python 3.10 environment. It is already installed on the development VM.
@@ -23,10 +27,18 @@ The server listens on loopback only. A browser on another computer can use a loc
 
 ## Interpretation
 
-- Pass requires both errors strictly below the selected limits. Outside means a pose was returned but failed at least one limit. Miss means no registered pose. Unscored samples stay separate. A frame marked **Uniform RGB** failed at capture time. The original run counts it as a miss. **Recaptured** uses the first nonuniform image at the identical requested pose and retains all other measurements. Use **Original uniform RGB** in the player to step through the affected timestamps in either version.
+PIVOT Fig. 7 and Table I use different quantities from joint localization success. Benchmarks defaults to the registration-failure rate, and also offers each paper overflow rate (finite translation > 1 m or finite rotation > 10°, separately, divided by all requests) and all-registered mean errors. The fixed paper overflow limits are independent of the sidebar's joint-success option. The joint test uses strict inequalities, so a pose exactly at a limit fails joint success but does not exceed that paper display limit. Missing registrations are included in all-request denominators and excluded from finite means. The saved-results page computes paper metrics for completed batches from report/queries.csv when available. Source report files are preserved.
+
+In **Frame inspector**, the **Translation path** panel shows the warehouse from above. Each enabled camera has a matching numbered image and arrow. The dot at the tail of the arrow is the planned lens center. The arrow follows the horizontal component of the optical axis. Its length and number placement separate overlapping labels. Hover over a frame or its legend entry to highlight that camera and the projected horizontal field of view. **Follow cameras** zooms in on the current positions. Enable **Project map landmarks** and hover over a yellow dot in the image to circle its position on the map.
+
+The solid line is the portion traversed and the dashed line is the remaining path. Shared paths are drawn once. When methods follow distinct paths, **Track** selects the distance, height, endpoint labels and drag target. Every enabled camera stays visible. Distance uses the sum of 3D steps, including samples skipped by filters. Drag the map or height chart to seek.
+
+**Where do these poses come from?** lists the source per image. Live runs use each method's `stamped_Twc.txt` from the original plan, including for recaptured images. Archived runs use the saved matrix arrays. The last column of each camera-to-world transform gives the center and the third column gives the optical axis. The overhead layer is an orthographic mosaic from 70 downward views of the same Unreal warehouse. [overhead.py](overhead.py) projects their radial depth into world coordinates at 32 pixels per meter and clips overhead fixtures. Lighting seams and missing surfaces can appear. The mosaic supplies visual context only. The viewer uses the saved poses for all marker positions and directions.
+
+- The default joint success option is 1 m / 10°. Pass requires both errors strictly below the selected limits. Outside means a pose was returned but failed at least one limit. Miss means no registered pose. Unscored samples stay separate. A frame marked **Uniform RGB** failed at capture time. The original run counts it as a miss. **Recaptured** uses the first nonuniform image at the identical requested pose and retains all other measurements. Use **Original uniform RGB** in the player to step through the affected timestamps in either version.
 - The four [main methods](../actloc/matrix/README.md) share camera centers. FIF GP-D and GP-D + pitch have separate optimized paths on Mid / R1. The viewer reports their separation from the other cameras. Both use frozen SIFT plans, even under SuperPoint evaluation. They provide a comparison of whole trajectories. They cannot isolate pointing quality.
 - The projected dots use the planned pose, shared planner landmarks and 640×480 pinhole intrinsics. They include occluded points. They are geometric projections, independent of feature matches. The displayed SuperPoint counts refer to detected features, distinct 2D–3D correspondences and PnP inliers. The ActLoc heatmap shows the released network's scores before the motion penalty. An empty crop has no prediction.
-- Camera coordinates are in the warehouse world frame. Yaw is measured from +X toward +Y. Positive pitch points up. The 2D map depicts horizontal pointing. In cross-feature mode the first enabled pipeline supplies the background cloud. The 3D plot supports both clouds.
+- Camera coordinates are in the warehouse world frame. Yaw is measured from +X toward +Y. Positive pitch points up. The separate Camera directions plot uses the first enabled pipeline for its background cloud. The 3D plot supports both clouds.
 
 ## Data and tests
 

@@ -152,11 +152,85 @@
         color: #416174;
         white-space: nowrap;
       }
+      #stage {
+        display: grid;
+        grid-template-columns: clamp(380px, 38%, 640px) minmax(0, 1fr);
+        gap: 12px;
+        margin-bottom: 12px;
+        align-items: start;
+      }
+      #trajectory {
+        padding: 12px;
+        display: grid;
+        gap: 9px;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #pathChoice {
+        width: 100%;
+        margin-top: 7px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      #trajectory summary { cursor: pointer; }
+      #trajectory canvas {
+        touch-action: none;
+        background: #f5f8fa;
+        border-radius: 6px;
+      }
+      #pathXY {
+        height: clamp(430px, 41vw, 680px);
+      }
+      #trajectory #pathXY {
+        background: #273340;
+      }
+      #trajectory select, #follow {
+        font-size: 12px;
+        padding: 5px 8px;
+      }
+      #follow[aria-pressed="true"] {
+        background: #0e6866;
+        border-color: #0e6866;
+        color: white;
+      }
+      #poseSource {
+        overflow-wrap: anywhere;
+        margin-top: 5px;
+      }
+      #poseSource div { margin-bottom: 6px; }
+      #cameraKey {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px 12px;
+        font-size: 12px;
+      }
+      #cameraKey span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .cameraId {
+        background: var(--c);
+        color: white;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+        font: 700 12px system-ui;
+        flex: none;
+      }
+      #pathZ {
+        height: 56px;
+        margin: 5px 0;
+      }
+      #distance {
+        color: #086b62;
+        font-size: 16px;
+      }
       #cards {
         display: grid;
         grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
         gap: 12px;
-        margin-bottom: 12px;
       }
       .cardhead {
         padding: 11px 13px;
@@ -199,6 +273,16 @@
         text-align: center;
         color: #d0dee5;
         font-size: 13px;
+      }
+      .landmarkRing {
+        position: absolute;
+        width: 17px;
+        height: 17px;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        border: 3px solid #ffed54;
+        box-shadow: 0 0 0 2px #162333;
+        pointer-events: none;
       }
       .expand {
         position: absolute;
@@ -391,6 +475,20 @@
         padding: 12px;
         z-index: 1;
       }
+      @media (max-width: 1010px) {
+        #stage {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        #trajectory {
+          grid-template-columns: 55% minmax(0, 1fr);
+          align-items: center;
+        }
+        #pathXY {
+          grid-column: 1;
+          grid-row: 1 / 4;
+          height: 410px;
+        }
+      }
       @media (max-width: 850px) {
         #lower {
           grid-template-columns: 1fr;
@@ -409,7 +507,14 @@
           flex-wrap: wrap;
         }
       }
-      @media (max-width: 570px) {
+      @media (max-width: 680px) {
+        #trajectory {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        #pathXY {
+          grid-row: auto;
+          height: 390px;
+        }
         #cards {
           grid-template-columns: 1fr;
         }
@@ -463,7 +568,37 @@
       <div id="message"></div>
     </div>
     <div id="spatial" hidden></div>
-    <div id="cards"></div>
+    <div id="stage">
+      <section class="panel" id="trajectory">
+        <div>
+          <div class="split">
+            <h3>Translation path</h3>
+            <button id="follow" aria-pressed="false" title="Zoom around the current camera positions">Follow cameras</button>
+          </div>
+          <div class="split small"><span>Unreal overhead · +Y up</span><span id="mapFrame"></span></div>
+        </div>
+        <canvas class="chart" id="pathXY" aria-label="Camera path from above. Click or drag to choose a frame."></canvas>
+        <div>
+          <div id="cameraKey"></div>
+          <small>Hover over a camera or image to highlight its field of view.</small>
+        </div>
+        <div>
+          <select id="pathChoice" aria-label="Distance, height and seeking path"></select>
+          <div class="split"><b id="distance"></b><small id="progress"></small></div>
+          <div class="split small"><span>Height by frame</span><b id="height"></b></div>
+          <canvas class="chart" id="pathZ" aria-label="Camera height by frame"></canvas>
+          <div class="muted">Solid path traveled · Dashed path ahead<br />Arrows show camera yaw. Drag either plot to seek.
+            <div id="projectHint" hidden>Hover over a yellow dot in a frame to locate it on the map.</div>
+            <details><summary>Where do these poses come from?</summary>
+              Each camera uses the saved plan for its image. The dot is the planned lens center and the arrow
+              follows the optical axis projected onto XY. Numbered labels match the camera images.
+              The background combines downward Unreal color and depth views. Estimated positions appear in the map below.
+              <div id="poseSource"></div>
+            </details></div>
+        </div>
+      </section>
+      <div id="cards"></div>
+    </div>
     <div class="panel pad">
       <div class="split">
         <h3>Localization by frame</h3>
@@ -577,6 +712,7 @@
       }
       function build() {
         enabled = V.filter((v) => ids.includes(v.id));
+        buildPaths();
         $("uniformLegend").hidden = !enabled.some((v) => !v.corrected && v.uniform?.length);
         $("choices").innerHTML = "";
         V.forEach((v) => {
@@ -606,7 +742,7 @@
           card.className = "tile";
           card.style.setProperty("--c", v.color);
           card.innerHTML =
-            '<div class="split cardhead"><div class="line"><i class="dot"></i><b>' +
+            '<div class="split cardhead"><div class="line"><span class="cameraId">' + (j + 1) + '</span><b>' +
             escapeHTML(v.title) +
             "</b><small>" +
             FRONT(v.front) +
@@ -617,7 +753,41 @@
             '</strong></div></div><div class="detail muted"></div>';
           $("cards").appendChild(card);
           v.card = card;
+          card.onmouseenter = () => highlight(v);
+          card.onmouseleave = () => highlight(null);
           const visual = card.querySelector(".visual");
+          const ring = document.createElement("span");
+          ring.className = "landmarkRing";
+          ring.hidden = true;
+          visual.appendChild(ring);
+          v.ring = ring;
+          visual.onpointermove = (e) => {
+            if (!$("project").checked) return;
+            const box = visual.getBoundingClientRect();
+            const x = (e.clientX - box.left) / box.width;
+            const y = (e.clientY - box.top) / box.height;
+            let best = 10, match = null;
+            for (const hit of v.projections) {
+              const delta = Math.hypot((hit.u / 640 - x) * box.width, (hit.w / 480 - y) * box.height);
+              if (delta < best) {
+                match = hit;
+                best = delta;
+              }
+            }
+            if (match === landmark) return;
+            landmark = match;
+            ring.hidden = !match;
+            if (match) {
+              ring.style.left = match.u / 640 * 100 + "%";
+              ring.style.top = match.w / 480 * 100 + "%";
+            }
+            drawPath();
+          };
+          visual.onpointerleave = () => {
+            ring.hidden = true;
+            landmark = null;
+            drawPath();
+          };
           visual.onclick = () => enlarge(v);
           visual.onkeydown = (e) => {
             if (e.key === "Enter") enlarge(v);
@@ -747,11 +917,15 @@
         setFrame(+e.target.value);
       };
       $("project").onchange = () => draw();
-      function bindSeek(el, pad = 0) {
+      function bindSeek(el, pad = 0, locate = null) {
         let f = (e) => {
           stop();
           let r = el.getBoundingClientRect();
-          setFrame(((e.clientX - r.left - pad) / (r.width - pad - (pad ? 14 : 0))) * max);
+          const x = e.clientX - r.left;
+          const index = locate
+            ? locate(x, e.clientY - r.top, r.width)
+            : ((x - pad) / (r.width - pad - (pad ? 14 : 0))) * max;
+          setFrame(index);
         };
         el.onpointerdown = (e) => {
           el.setPointerCapture(e.pointerId);
@@ -806,6 +980,8 @@
       const xyz = (p) => p.map((r) => r[3]),
         dist = (a, b) => Math.hypot(...a.map((x, j) => x - b[j]));
       function draw() {
+        landmark = null;
+        $("projectHint").hidden = !$("project").checked;
         $("seek").value = $("frame").value = frame;
         $("time").textContent = (enabled[0].times[frame] ?? 0).toFixed(1) + " s";
         let centers = [];
@@ -830,6 +1006,8 @@
           c.querySelector(".re").textContent = fmt(v.errors[frame]?.[1], "°");
           const ctx = c.querySelector("canvas").getContext("2d");
           ctx.clearRect(0, 0, 640, 480);
+          v.ring.hidden = true;
+          v.projections = [];
           if (!p) c.querySelector(".detail").textContent = "No pose at this sample";
           if (p) {
             let xyz0 = xyz(p);
@@ -883,6 +1061,7 @@
                   ctx.arc(u, w, 2.6, 0, Math.PI * 2);
                   ctx.fill();
                   ctx.stroke();
+                  v.projections.push({point: a, u, w});
                   count++;
                 }
               }
@@ -912,6 +1091,7 @@
           gap.toFixed(2) +
           " m. Compare route outcomes separately from fixed-center pointing.";
         updateZoom();
+        drawPath();
         drawMap();
         drawErrors();
       }
@@ -932,6 +1112,281 @@
         c.moveTo(x, y);
         c.lineTo(u, v);
         c.stroke();
+      }
+      // The distance selector controls only the readout, height plot and drag target.
+      // Each marker always uses that camera's own saved transform at this sample.
+      const paths = new Map(), choice = $("pathChoice");
+      const aerial = new Image();
+      let projected = [], focusCamera = null, seekPoints, landmark = null;
+      aerial.onload = () => { if (paths.size) drawPath(); };
+      aerial.src = D.overhead.image;
+      function buildPaths() {
+        const previous = choice.value;
+        paths.clear();
+        focusCamera = null;
+        choice.replaceChildren();
+        $("cameraKey").replaceChildren();
+        $("poseSource").replaceChildren();
+        enabled.forEach((v, j) => {
+          const points = v.pose.map(xyz);
+          const shared = [...paths.values()].find((path) =>
+            path.points.length === points.length &&
+            points.every((p, i) => dist(p, path.points[i]) < 1e-5)
+          );
+          if (!shared) {
+            const distance = [0];
+            for (let i = 1; i < points.length; i++)
+              distance.push(distance[i - 1] + dist(points[i], points[i - 1]));
+            const option = new Option("Track · " + title(v), v.id);
+            paths.set(v.id, { points, distance, camera: v, option });
+            choice.add(option);
+          } else if (v.fixed && shared.camera.fixed) {
+            shared.option.text = "Track · Shared camera path";
+          }
+          const key = document.createElement("span");
+          key.style.setProperty("--c", v.color);
+          key.innerHTML = '<b class="cameraId">' + (j + 1) + '</b>' + escapeHTML(title(v));
+          key.onmouseenter = () => highlight(v);
+          key.onmouseleave = () => highlight(null);
+          $("cameraKey").appendChild(key);
+          const source = document.createElement("div");
+          source.textContent = (j + 1) + " · " + v.plan_source;
+          $("poseSource").appendChild(source);
+        });
+        if (paths.has(previous)) choice.value = previous;
+        choice.hidden = paths.size === 1;
+      }
+      function highlight(v) {
+        focusCamera = v;
+        drawPath();
+      }
+      choice.onchange = drawPath;
+      $("follow").onclick = () => {
+        const active = $("follow").getAttribute("aria-pressed") === "true";
+        $("follow").setAttribute("aria-pressed", String(!active));
+        drawPath();
+      };
+      bindSeek($("pathXY"), 0, (x, y) => {
+        let nearest = 0, best = Infinity;
+        (seekPoints || projected).forEach(([u, v], i) => {
+          const d = Math.hypot(u - x, v - y);
+          if (d < best) {
+            best = d;
+            nearest = i;
+          }
+        });
+        return nearest;
+      });
+      // A follow-mode drag must seek on the map as it looked on pointer down.
+      $("pathXY").addEventListener("pointerdown", () => { seekPoints = projected; }, true);
+      $("pathXY").addEventListener("lostpointercapture", () => { seekPoints = null; });
+      const profilePad = 9;
+      bindSeek($("pathZ"), 0, (x, y, w) =>
+        ((x - profilePad) / (w - 2 * profilePad)) * (projected.length - 1)
+      );
+      function drawTraversal(c, points, color, top) {
+        c.lineCap = "round";
+        c.lineJoin = "round";
+        const last = points.length - 1, current = Math.min(frame, last);
+        function segment(start, end, stroke, dash) {
+          c.beginPath();
+          c.moveTo(...points[start]);
+          for (let i = start + 1; i <= end; i++) c.lineTo(...points[i]);
+          c.setLineDash(dash);
+          if (top) {
+            c.strokeStyle = "#0d2038d9";
+            c.lineWidth = 6;
+            c.stroke();
+          }
+          c.strokeStyle = stroke;
+          c.lineWidth = top ? 3 : 2.5;
+          c.stroke();
+        }
+        segment(current, last, top ? color : "#8296aa", [5, 6]);
+        segment(0, current, color, []);
+        if (!top && points[frame]) {
+          c.beginPath();
+          c.arc(...points[frame], 4.5, 0, 2 * Math.PI);
+          c.fillStyle = "#e96c26";
+          c.fill();
+        }
+      }
+      function drawCameras(c, X, Y, w, h) {
+        const marks = [], labels = [];
+        enabled.forEach((v, j) => {
+          const p = v.pose[frame];
+          if (!p) return;
+          const x = X(p[0][3]), y = Y(p[1][3]);
+          const yaw = Math.atan2(-p[1][2], p[0][2]);
+          // Coincident cameras keep their true origins and headings. Stagger
+          // the numbered labels along the rays, then to either side if needed.
+          const ux = Math.cos(yaw), uy = Math.sin(yaw);
+          let label;
+          for (const offset of [0, 24, -24, 48, -48, 72, -72]) {
+            for (const r of [59, 83, 35, 107]) {
+              const u = x + r * ux - offset * uy, t = y + r * uy + offset * ux;
+              if (u < 13 || t < 13 || u > w - 13 || t > h - 13) continue;
+              if (labels.some(([a, b]) => Math.hypot(a - u, b - t) < 23)) continue;
+              label = [u, t, r];
+              break;
+            }
+            if (label) break;
+          }
+          labels.push(label || [x + 35 * ux, y + 35 * uy, 35]);
+          marks.push({v, j, x, y, yaw, label: labels.at(-1)});
+        });
+        // Paint all axes before their labels, so identical directions remain legible.
+        marks.sort((a, b) => Number(a.v === focusCamera) - Number(b.v === focusCamera));
+        for (const {v, x, y, yaw, label: [u, t, r]} of marks) {
+          c.save();
+          c.globalAlpha = !focusCamera || focusCamera === v ? 1 : 0.34;
+          const length = r - 10;
+          c.strokeStyle = "white";
+          c.lineWidth = 1.2;
+          line(c, u, t, x + length * Math.cos(yaw), y + length * Math.sin(yaw));
+          c.translate(x, y);
+          c.rotate(yaw);
+          if (focusCamera === v) {
+            c.beginPath();
+            c.moveTo(0, 0);
+            // Horizontal image-edge rays in the camera frame are (±1, 0, 1).
+            const p = v.pose[frame];
+            const edge = (side) => {
+              const a = Math.atan2(-(p[1][2] + side * p[1][0]), p[0][2] + side * p[0][0]) - yaw;
+              return Math.atan2(Math.sin(a), Math.cos(a));
+            };
+            const left = edge(-1), right = edge(1);
+            c.arc(0, 0, 108, left, right, left > right);
+            c.closePath();
+            c.fillStyle = v.color + "66";
+            c.fill();
+            c.stroke();
+          }
+          c.beginPath();
+          c.moveTo(0, 0);
+          c.lineTo(length, 0);
+          c.lineTo(length - 8, -5);
+          c.moveTo(length, 0);
+          c.lineTo(length - 8, 5);
+          c.lineWidth = 6;
+          c.stroke();
+          c.strokeStyle = v.color;
+          c.lineWidth = 3.5;
+          c.stroke();
+          c.restore();
+        }
+        c.font = "bold 12px system-ui";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        for (const {v, j, x, y, label: [u, t]} of marks) {
+          c.beginPath();
+          c.arc(x, y, 5, 0, 2 * Math.PI);
+          c.fillStyle = "#142535";
+          c.fill();
+          c.strokeStyle = "white";
+          c.lineWidth = 2;
+          c.stroke();
+          c.beginPath();
+          c.arc(u, t, 10, 0, 2 * Math.PI);
+          c.fillStyle = v.color;
+          c.fill();
+          c.stroke();
+          c.fillStyle = "white";
+          c.fillText(String(j + 1), u, t);
+        }
+      }
+      function drawPath() {
+        const selected = paths.get(choice.value);
+        const { points, distance } = selected;
+        const total = distance.at(-1), current = distance[frame];
+        $("mapFrame").textContent = "Frame " + frame + " / " + max;
+        $("distance").textContent = current == null ? "No pose" : current.toFixed(2) + " / " + total.toFixed(2) + " m";
+        $("progress").textContent = current == null || !total ? "" : (100 * current / total).toFixed(1) + "%";
+        $("height").textContent = points[frame] ? "Z " + points[frame][2].toFixed(2) + " m" : "—";
+        const [c, w, h] = canvas($("pathXY"));
+        const follow = $("follow").getAttribute("aria-pressed") === "true";
+        const bounds = [...paths.values()].flatMap(p =>
+          follow ? [p.points[Math.min(frame, p.points.length - 1)]] : p.points
+        );
+        function extent(samples, k) {
+          const values = samples.map((p) => p[k]);
+          const lo = Math.min(...values), hi = Math.max(...values);
+          return { mid: (lo + hi) / 2, span: hi - lo };
+        }
+        const x = extent(bounds, 0), y = extent(bounds, 1), z = extent(points, 2);
+        const pad = Math.min(65, w / 4, h / 4);
+        const scale = Math.max(0.01, Math.min(
+          (w - 2 * pad) / Math.max(x.span, 1), (h - 2 * pad) / Math.max(y.span, 1),
+          Math.min(w, h) / (follow ? 15 : 24)
+        ));
+        const X = (u) => w / 2 + (u - x.mid) * scale, Y = (v) => h / 2 - (v - y.mid) * scale;
+        const map = D.overhead;
+        if (aerial.naturalWidth)
+          c.drawImage(aerial, X(map.left), Y(map.top), map.width * scale, map.height * scale);
+        if ($("project").checked) {
+          c.fillStyle = "#ffda61";
+          c.strokeStyle = "#49350d";
+          for (const v of enabled) {
+            if (focusCamera && focusCamera !== v) continue;
+            for (const {point: [u, t]} of v.projections) {
+              c.beginPath();
+              c.arc(X(u), Y(t), 2.4, 0, Math.PI * 2);
+              c.fill();
+              c.stroke();
+            }
+          }
+        }
+        const renderOrder = [...paths.values()].sort((a,b) => Number(a === selected) - Number(b === selected));
+        for (const path of renderOrder) {
+          const xy = path.points.map(([u, v]) => [X(u), Y(v)]);
+          drawTraversal(c, xy, path.camera.fixed ? "#5ff5d9" : path.camera.color, true);
+          if (path === selected) projected = xy;
+        }
+        c.font = "600 12px system-ui";
+        c.textAlign = "center";
+        c.strokeStyle = "#0d2038";
+        c.lineWidth = 4;
+        c.fillStyle = "#fff";
+        for (const [i, label] of [[0, "Start"], [projected.length - 1, "End"]]) {
+          const [u, v] = projected[i], labelY = v + (v > h / 2 ? 22 : -15);
+          c.strokeText(label, u, labelY);
+          c.fillText(label, u, labelY);
+        }
+        const meters = [5, 2, 1, 0.5].find((m) => m * scale < w / 4) ?? 0.1;
+        c.fillStyle = "#132938db";
+        c.fillRect(8, h - 40, Math.max(50, meters * scale + 16), 32);
+        c.strokeStyle = c.fillStyle = "white";
+        c.lineWidth = 2;
+        line(c, 16, h - 14, 16 + meters * scale, h - 14);
+        c.textAlign = "left";
+        c.fillText(meters + " m", 16, h - 22);
+        drawCameras(c, X, Y, w, h);
+        if (landmark) {
+          const [u, t, elevation] = landmark.point;
+          const px = X(u), py = Y(t);
+          const outside = px < 0 || px > w || py < 0 || py > h;
+          if (!outside) {
+            c.beginPath();
+            c.arc(px, py, 9, 0, 2 * Math.PI);
+            c.lineWidth = 6;
+            c.strokeStyle = "#162333";
+            c.stroke();
+            c.lineWidth = 3;
+            c.strokeStyle = "#ffed54";
+            c.stroke();
+          }
+          const caption = outside ? "Landmark outside map view" : "Landmark height " + elevation.toFixed(2) + " m";
+          c.fillStyle = "#132938ed";
+          c.fillRect(w - 198, h - 35, 190, 27);
+          c.fillStyle = "#ffed54";
+          c.fillText(caption, w - 103, h - 21);
+        }
+        const [profile, width, height] = canvas($("pathZ"));
+        const samples = points.map((p, i) => [
+          profilePad + (width - 2 * profilePad) * i / Math.max(points.length - 1, 1),
+          height / 2 - (height - 18) * (p[2] - z.mid) / Math.max(z.span, 0.1),
+        ]);
+        drawTraversal(profile, samples, "#08796d", false);
       }
       function drawMap() {
         let [c, w, h] = canvas($("map"));
@@ -1103,17 +1558,18 @@
         };
       }
       function resize() {
+        $("cards").style.maxWidth = enabled.length === 1 ? "720px" : "none";
         const n = enabled.length,
+          width = $("cards").clientWidth,
           cols =
             n === 1
               ? 1
               : n === 2
               ? 2
-              : n === 4 && innerWidth < 1470
+              : n === 4 && width < 1280
               ? 2
-              : Math.min(n, Math.max(2, Math.floor(innerWidth / 350)));
+              : Math.min(n, Math.max(2, Math.floor(width / 306)));
         $("cards").style.setProperty("--cols", cols);
-        $("cards").style.maxWidth = n === 1 ? "720px" : "none";
       }
       function fit() {
         if (window.frameElement) window.frameElement.style.height = document.body.scrollHeight + 10 + "px";

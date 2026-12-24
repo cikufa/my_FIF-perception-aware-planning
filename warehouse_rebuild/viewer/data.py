@@ -58,7 +58,9 @@ POINTING = (ROOT / "pointing.json").exists()
 if POINTING:
     PRIMARY.append("fif_pointing")
     ROUTES = ["warehouse_" + r for r in json.loads((ROOT / "pointing.json").read_text())["routes"]]
+PAPER_LIMIT = (1.0, 10.0)
 THRESHOLDS = {
+    "1 m / 10°": PAPER_LIMIT,
     "5 m / 10°": (5.0, 10.0),
     "0.5 m / 5°": (0.5, 5.0),
     "0.25 m / 2°": (0.25, 2.0),
@@ -243,6 +245,21 @@ def outcomes(errors, limit):
     return np.where(ok, "Pass", np.where(valid, "Outside", "Miss"))
 
 
+def paper_metrics(errors):
+    """PIVOT Fig. 7 and Table I. Overflow uses all requests as denominator."""
+    errors = np.asarray(errors, dtype=float).reshape(-1, 2)
+    valid = np.isfinite(errors).all(axis=1)
+    n = len(errors)
+    registered = errors[valid]
+    return dict(
+        registration_failure_rate=float((~valid).mean()) if n else np.nan,
+        translation_overflow_rate=float((valid & (errors[:, 0] > PAPER_LIMIT[0])).mean()) if n else np.nan,
+        rotation_overflow_rate=float((valid & (errors[:, 1] > PAPER_LIMIT[1])).mean()) if n else np.nan,
+        mean_m=float(registered[:, 0].mean()) if len(registered) else np.nan,
+        mean_deg=float(registered[:, 1].mean()) if len(registered) else np.nan,
+    )
+
+
 def summary(v, limit):
     _, e = query_data(v)
     state = outcomes(e, limit)
@@ -264,8 +281,7 @@ def summary(v, limit):
         missed=int((~valid).sum()),
         outside=int((valid & ~ok).sum()),
         success=ok.mean(),
-        mean_m=e[valid, 0].mean() if valid.any() else np.nan,
-        mean_deg=e[valid, 1].mean() if valid.any() else np.nan,
+        **paper_metrics(e),
         pass_m=e[ok, 0].mean() if ok.any() else np.nan,
         pass_deg=e[ok, 1].mean() if ok.any() else np.nan,
         median_m=np.median(e[valid, 0]) if valid.any() else np.nan,
@@ -372,6 +388,12 @@ def view_data(v, limit):
     result = dict(
         id=v.source + ":" + v.key,
         title=v.label,
+        plan_source=(
+            f"{v.archive_file.name if v.source == 'GP-D' else 'plans.npz'} / {v.key}"
+            if v.archived else str((v.plan / "stamped_Twc.txt").relative_to(
+                ROOT if v.source in ("Matrix", "GP-D") else v.plan.parents[2].parent
+            ))
+        ),
         method=v.method,
         color=v.color,
         corrected=v.corrected,
