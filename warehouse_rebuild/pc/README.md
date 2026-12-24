@@ -100,7 +100,19 @@ row. It also checks that strict mode saves a uniform frame once and stops.
 ## Plan, capture and localize
 
 Choose a fresh output directory. Planning uses the existing matrix only as a
-source of frozen landmarks, settings, references and translation paths.
+source of frozen landmarks, settings, references and translation paths. For new
+experiments use the integrated selector, which supports independent SIFT and
+SuperPoint evaluation of the same plans:
+
+```bash
+.actloc/venv/bin/python fov_opt/experiment.py "$run" --pivot multistart \
+  --baselines pc_trace pc_logdet --planning-feature sift \
+  --features sift superpoint --dry-run
+```
+
+See the [shared experiment selector](../../comparisons/README.md#selecting-an-experiment)
+for the evaluation commands. The following standalone planner reproduces the
+historical SIFT-only configuration.
 
 ```bash
 .actloc/venv/bin/python warehouse_rebuild/pc/plan.py \

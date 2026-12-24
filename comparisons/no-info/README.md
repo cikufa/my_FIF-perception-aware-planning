@@ -8,6 +8,13 @@ Both registered 2/5 and failed 3/5. Registered mean errors were 0.05341 m and 0.
 
 The three additional December 15 smoke directories in [the workspace run archive](../../../runs/) are later attempts. Their presence alone does not establish a completed registration.
 
+## Shared selector
+
+`--baselines no_info` selects the native joint planner with the existing `none`
+variation. The selector prepares it for `--features sift superpoint` and shares
+the trajectory between localizers. It is also included in `all-supported`.
+This configuration has only been previewed. See the [shared selector](../README.md#selecting-an-experiment).
+
 ## Evidence
 
 Run roots on the experiment VM: [verified-smoke](runs/verified-smoke), [initial-smoke](runs/initial-smoke).

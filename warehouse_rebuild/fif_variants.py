@@ -20,13 +20,14 @@ PINS = {
 }
 MODE = {name: mode for mode, variants in MODES.items() for name in variants}
 OBJECTIVE = {name: obj for variants in MODES.values() for name, obj in variants.items()}
-JOINT = (*MODES["fif_joint"], *MODES["fif_pitch"])
+JOINT = (*MODES["fif_joint"], *MODES["fif_pitch"], "no_info")
 BASELINES = (*MODE, "actloc", "pc_trace", "pc_logdet")
 # Keep the historical "all" queue stable. Patel and ActLoc Single are opt-in.
 PATEL = ("patel_centroid_occ", "patel_centroid_native")
 GROUPS = {**{mode: tuple(variants) for mode, variants in MODES.items()},
           "fif_decoupled_yaw_pitch": tuple(MODES["fif_decoupled"]),
-          "fif": tuple(MODE), "all": BASELINES, "fif_gp_det_pointing": ("fif_pointing",),
+          "fif": tuple(MODE), "all": BASELINES,
+          "all-supported": (*BASELINES, "actloc_single", *PATEL, "no_info"), "fif_gp_det_pointing": ("fif_pointing",),
           "patel_centroid": ("patel_centroid_occ",)}
 
 

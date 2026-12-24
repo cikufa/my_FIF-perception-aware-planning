@@ -33,13 +33,18 @@ ACTLOC = ("actloc", "actloc_single")
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Fresh experiment directory")
-    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *PATEL, *GROUPS),
+    parser.add_argument("--baselines", nargs="+", choices=(*BASELINES, "actloc_single", *PATEL, "no_info", *GROUPS),
                         required=True, help="fif selects all 18 FIF variants. all also includes "
-                        "ActLoc Multi and both matched PC methods. fif_decoupled_yaw_pitch "
+                        "ActLoc Multi and both matched PC methods. all-supported adds ActLoc Single, "
+                        "both Patel variants and No Info. fif_decoupled_yaw_pitch "
                         "selects the six fixed-center yaw/pitch variants.")
     parser.add_argument("--pivot", choices=("native", "yaw-pitch", "multistart"), required=True)
     parser.add_argument("--visibility", choices=("depthmap", "none"), default="depthmap")
-    parser.add_argument("--features", nargs="+", choices=FEATURES, default=["sift"])
+    parser.add_argument("--features", nargs="+", choices=FEATURES, default=["sift"],
+                        help="Localization frontends to prepare (one or both).")
+    parser.add_argument("--planning-feature", choices=("matched", *FEATURES), default="matched",
+                        help="Landmark source for PIVOT and map-dependent baselines. "
+                        "Matched uses each localizer's map; a fixed feature shares its plans across localizers.")
     parser.add_argument("--datasets", nargs="+", choices=MAPS, default=list(MAPS))
     parser.add_argument("--routes", nargs="+", choices=ROUTES, default=list(ROUTES))
     parser.add_argument("--matrix", type=Path, default=REPO / "act_map_exp/trace_actloc/matrix")
@@ -112,12 +117,13 @@ def describe(args):
             source = args.output / "translation/planned" / path
         inputs[route] = str(source)
     nodes = {NODES[item["objective"]] for item in fif.values() if item["mode"] != "fif_decoupled"}
-    if generate:
+    if generate or "no_info" in args.baselines:
         nodes.add("gp_info")
     groups = len(args.routes) * len(args.datasets) * len(args.features)
     batches = groups * (1 + len(args.baselines))
     config = dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
                   datasets=args.datasets, routes=args.routes, features=args.features,
+                  planning_feature=args.planning_feature,
                   matrix=str(args.matrix), xyz=str(args.xyz), xyz_inputs=inputs, generate_xyz=generate,
                   ros_nodes=sorted(nodes), starts=args.starts, sigma=args.sigma, epsilon=args.epsilon,
                   fif_history={name: item["history"] for name, item in fif.items()}, fif=fif,
@@ -164,9 +170,10 @@ def plan_joint(root, dataset, mode, objectives, routes):
     nodes = []
     for obj in objectives:
         variation = read_yaml(CATALOGUE / "variations" / (obj + ".yaml"))
-        if variation["type"] != obj or variation["node"] != "quad_traj_opt_" + NODES[obj]:
+        node = NODES[obj] if obj != "none" else "gp_info"
+        if variation["type"] != obj or variation["node"] != "quad_traj_opt_" + node:
             raise ValueError("Unexpected FIF variation or ROS node for " + obj)
-        nodes.append(NODES[obj])
+        nodes.append(node)
     return run_ros(directory, dataset, nodes)
 
 
@@ -184,11 +191,14 @@ def plan(args, config):
     root.mkdir(parents=True)
     (root / "experiment.json").write_text(json.dumps(config, indent=2) + "\n")
     inputs = prepare_xyz(root, config)
-    paths = pointing.stage(root, args.matrix, args.xyz, args.routes, args.datasets, args.features,
+    planning_features = args.features if args.planning_feature == "matched" else [args.planning_feature]
+    staged_features = list(dict.fromkeys([*args.features, *planning_features]))
+    paths = pointing.stage(root, args.matrix, args.xyz, args.routes, args.datasets, staged_features,
                            xyz_inputs=inputs, fields=config["fif"])
     settings = root / "pointing.json"
     metadata = json.loads(settings.read_text())
-    metadata.update(pivot_mode=args.pivot, xyz_inputs=config["xyz_inputs"])
+    metadata.update(pivot_mode=args.pivot, xyz_inputs=config["xyz_inputs"],
+                    planning_feature=args.planning_feature)
     settings.write_text(json.dumps(metadata, indent=2) + "\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FOV_OPT_", "PC_"))}
     lib = REPO.parent / "tools/bionic-root/usr/lib"
@@ -206,6 +216,8 @@ def plan(args, config):
         # Native FIF uses the released SIFT layers for both localization frontends.
         for mode in ("fif_joint", "fif_pitch"):
             methods = {m: obj for m, obj in MODES[mode].items() if m in selected}
+            if mode == "fif_joint" and "no_info" in selected:
+                methods["no_info"] = "none"
             if not methods:
                 continue
             plans = plan_joint(root, dataset, mode, list(methods.values()), args.routes)
@@ -224,7 +236,8 @@ def plan(args, config):
                     pointing.fif.plan(field, np.loadtxt(source / "stamped_Twc.txt"), source / method)
                     for run in runs[1:]:
                         shutil.copytree(source / method, run / "traj_opt_xyz" / path / method)
-        for run in runs:
+        for feature in planning_features:
+            run = root / (feature + "_" + dataset)
             sources = [run / "traj_opt_xyz" / path for path in paths]
             if centroid:
                 scene = patel.load_scene(run)
@@ -239,9 +252,20 @@ def plan(args, config):
                     raise ValueError("Inconsistent retained landmarks at " + str(source))
                 for method in centroid:
                     patel.plan(scene, source, method, config["pivot"], args.patel_keyframes)
-                for method in methods:
-                    check_plan(source / method)
-                    jobs.append(str((source / method).relative_to(root)))
+                if args.planning_feature != "matched":
+                    for destination in runs:
+                        if destination == run:
+                            continue
+                        target = destination / "traj_opt_xyz" / source.relative_to(run / "traj_opt_xyz")
+                        for method in methods:
+                            if method not in MODE and method != "no_info":
+                                shutil.copytree(source / method, target / method)
+        for run in runs:
+            for path in paths:
+                for method in [config["pivot"], *selected]:
+                    folder = run / "traj_opt_xyz" / path / method
+                    check_plan(folder)
+                    jobs.append(str(folder.relative_to(root)))
     return jobs
 
 

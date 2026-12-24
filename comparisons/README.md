@@ -118,7 +118,18 @@ run="$FIF_REPO/act_map_exp/trace_actloc/review-fif-01"
 
 The preview lists objectives, checkpoint ancestry, input paths, expected counts, ROS nodes and translations to generate. The configuration tests only read metadata, write temporary YAML/JSON and check queue structure. The current instruction is to prepare the harness and wait for the user to choose each validation. The example PIVOT mode is a preview choice. No comparator or results have been approved.
 
-SIFT is the default. Use `--features sift superpoint` to select both. Use explicit filters such as `--datasets r1_a30 --routes mid` only for a requested subset and record any omissions. The fixed-center methods reuse seven saved xyz-only paths. The two U paths have catalogue YAML but no saved trajectories here. On a future run, the selector requests each missing U translation once from the GPInfo ROS service with the shared ESDF, Position and `none`. It stores the fresh paths in `translation/planned` and uses identical centers across the requested conditions. An explicit `--xyz` tree must contain every selected path. The harness must stop on missing data instead of silently dropping paths. Do not infer that historical manuscript numbers used all nine routes.
+SIFT is the default localization frontend. Use `--features sift superpoint` to prepare both, `--features sift` for SIFT alone, or `--features superpoint` for SuperPoint alone. This applies to every method in the integrated selector. `--baselines all-supported` includes all 18 FIF variants, both ActLoc variants, both matched PC methods, both Patel-Centroid variants and the native joint No Info control. Use yaw-pitch or multistart PIVOT when including Patel. The historical `all` selector retains its existing membership.
+
+For a comparison of localizers on the same camera views, set `--planning-feature sift` or `--planning-feature superpoint`. PIVOT, matched PC, Patel and ActLoc plan once per map and route using that landmark source, and their plans are copied to each selected localization frontend. Native FIF continues to use its released SIFT layers and No Info uses collision geometry. With the default `--planning-feature matched`, map-dependent planners use the landmark map corresponding to each localization frontend. The experiment manifest and comparison CSV identify the planning feature separately from the localization frontend.
+
+```bash
+# Preview the full selector with one fixed planning map and both localizers.
+.actloc/venv/bin/python fov_opt/experiment.py "$run" \
+  --pivot yaw-pitch --baselines all-supported \
+  --planning-feature sift --features sift superpoint --dry-run
+```
+
+Use explicit filters such as `--datasets r1_a30 --routes mid` only for a requested subset and record any omissions. The fixed-center methods reuse seven saved xyz-only paths. The two U paths have catalogue YAML but no saved trajectories here. On a future run, the selector requests each missing U translation once from the GPInfo ROS service with the shared ESDF, Position and `none`. It stores the fresh paths in `translation/planned` and uses identical centers across the requested conditions. An explicit `--xyz` tree must contain every selected path. The harness must stop on missing data instead of silently dropping paths. Do not infer that historical manuscript numbers used all nine routes.
 
 Joint planning needs a ROS master and the selected servers. GP-D and native PC-T/D use `gp_info`, GP-T uses `gp_trace`, Quad-D uses `quadratic_info` and Quad-T uses `quadratic_trace`. The selector generates per-mode YAML under `joint/<dataset>/<mode>`. Left's legacy base requests Position and omits yaw and information costs. As in the previous GP-D selector, the harness generates a run-local Joint base for Left with its own waypoints and Mid's joint costs. Review that choice before claiming historical equivalence. The pitch base adds a pitch cost with the yaw weight. The original catalogues stay intact.
 
@@ -126,9 +137,13 @@ Joint planning needs a ROS master and the selected servers. GP-D and native PC-T
 
 ```bash
 .actloc/venv/bin/python fov_opt/compare_baselines.py "$run" --plans-only --output "$run/report"
-bash warehouse_rebuild/pc/evaluate.sh "$run" --port 9000
+# Choose either prepared localizer independently, or omit --features to run both.
+bash warehouse_rebuild/pc/evaluate.sh "$run" --port 9000 --features sift
+bash warehouse_rebuild/pc/evaluate.sh "$run" --port 9000 --features superpoint
 .actloc/venv/bin/python fov_opt/compare_baselines.py "$run" --output "$run/report"
 ```
+
+For fixed planning-feature runs, the second localization frontend copies the first completed capture when their commanded poses match byte-for-byte, preserving the PNGs and calibration/ground-truth ledgers. Each frontend has its own reference and registration output. The copied capture records its origin in `rendering/capture_source.json`. Report a single completed frontend using `compare_baselines.py --features sift` or `--features superpoint` while the other is pending. Configuration and queue checks passed on the integrated FIF tree (6fc1a4e with local modifications) and PIVOT 8464574, under supervisor release 596d00fe8057123171676c552d34cf067b67b6d0b91bed5a4f7ff805b37025fb. The full dry-run schedules 936 batches across both frontends. Planning, capture and registration validation remain pending.
 
 For existing archives, give the comparator one or more source roots and one PIVOT folder name. This example reads the recaptured R1 Mid evidence for both joint variants and ActLoc with the original matrix PIVOT. The command writes summaries into an independent report directory.
 
@@ -139,11 +154,13 @@ archive=act_map_exp/trace_actloc/matrix/recovery
   --datasets r1_a30 --routes mid --features sift superpoint --output /tmp/pivot-review-mid
 ```
 
+The viewer also computes the paper's Table I registration-failure rate and Fig. 7 separate finite-overflow rates (> 1 m and > 10°) using all requested poses as denominator, and means over all finite estimates. Its default joint-success threshold is 1 m / 10° with strict inequality; historical CSV thresholds and source results remain available. See warehouse_rebuild/viewer/README.md.
+
 The comparator checks requested methods for each selected group. Use `--plans-only` when any selected method lacks registration. `recall` is the registered fraction, `success_*` columns use strict joint error thresholds over all requests, and finite-error summaries include outliers. Blank timers are unknown. Solver and pointing timers cover different work. The manifest's total planning wall time includes input staging and every selected method.
 
 ### Patel-Centroid on the fixed path
 
-Choose `--pivot yaw-pitch --baselines patel_centroid_occ --patel-keyframes 5` for the matched range and depth mask. The alias `patel_centroid` selects OCC. Add `patel_centroid_native` for the unfiltered control. Both are opt-in and leave `all` unchanged. The [baseline record](patel-centroid/README.md) covers the paper adaptation, source revisions, build, software tests and preview. Each variant adds 18 batches per frontend. K is configurable and untuned. No experiment has started.
+Choose `--pivot yaw-pitch --baselines patel_centroid_occ --patel-keyframes 5` for the matched range and depth mask. The alias `patel_centroid` selects OCC. Add `patel_centroid_native` for the unfiltered control. Both are opt-in and leave `all` unchanged. The [baseline record](patel-centroid/README.md) covers the paper adaptation, source revisions, build, software tests and preview. Each variant adds 18 batches per frontend. K is configurable and untuned. The [two-route SIFT pilot](patel-centroid/pilot.md) compares OCC against yaw-pitch PIVOT on Mid and Diagonal for R1 and R2.
 
 ## Sources and scope
 

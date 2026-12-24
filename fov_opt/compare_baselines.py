@@ -104,7 +104,17 @@ def summarize(folder, group, reference, plans_only):
     np.testing.assert_allclose(norm, 1, atol=1e-5, rtol=0)
     axes /= norm[:, None]
     step = np.degrees(np.arccos(np.clip((axes[1:]*axes[:-1]).sum(axis=1), -1, 1)))
-    info = dict(features=group[0], dataset=group[1], route=group[2], method=folder.name,
+    config_path = folder.parents[4] / "experiment.json"
+    experiment = json.loads(config_path.read_text()) if config_path.is_file() else {}
+    planning_feature = experiment.get("planning_feature", "")
+    if folder.name in MODE:
+        planning_feature = "sift"
+    elif folder.name == "no_info":
+        planning_feature = "none"
+    elif planning_feature == "matched":
+        planning_feature = group[0]
+    info = dict(features=group[0], planning_feature=planning_feature,
+                dataset=group[1], route=group[2], method=folder.name,
                 fif_mode=MODE.get(folder.name, ""), fif_objective=OBJECTIVE.get(folder.name, ""),
                 comparison="whole_trajectory" if joint else "fixed_center",
                 source=str(folder.absolute()))
