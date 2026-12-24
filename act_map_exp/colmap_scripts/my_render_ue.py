@@ -4,6 +4,7 @@ import os
 import time
 import numpy as np
 from datetime import datetime
+from decimal import Decimal
 from io import BytesIO
 
 #from unrealengine 
@@ -188,7 +189,9 @@ def main():
 
             # Rest of your pose capture logic...
             pyr = [round(v, 2) for v in pyr]
-            location = " ".join(str(value * 100) for value in xyz)
+            # UnrealCV's location handler rejects exponents near zero on Diagonal.
+            # Expand the same round-trip decimal without rounding the position.
+            location = " ".join(format(Decimal(str(value * 100)), "f") for value in xyz)
             rotation = " ".join(str(value) for value in pyr)
             for command in (f"vset /camera/0/location {location}",
                             f"vset /camera/0/rotation {rotation}"):

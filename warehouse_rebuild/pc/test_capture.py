@@ -18,7 +18,7 @@ CURRENT = REPO / 'act_map_exp/colmap_scripts/my_render_ue.py'
 
 
 class CaptureTests(unittest.TestCase):
-    def render(self, script, root, uniform=False, strict=False):
+    def render(self, script, root, uniform=False, strict=False, x="-4.00000060020625"):
         image = Image.new('RGB', (640, 480), (0, 0, 0))
         if not uniform:
             image.putpixel((10, 10), (1, 2, 3))
@@ -44,7 +44,7 @@ class CaptureTests(unittest.TestCase):
                 return stream.getvalue() if command == 'vget /camera/0/lit png' else 'ok'
 
         poses = root / 'poses.txt'
-        poses.write_text('0 -4.00000060020625 -16.3000017001774 1.99990028421436 5.542226665 -104.42169109 0\n')
+        poses.write_text(f'0 {x} -16.3000017001774 1.99990028421436 5.542226665 -104.42169109 0\n')
         argv = [str(script), str(poses), '--save_dir', str(root / 'capture')]
         if strict:
             argv.append('--fail-on-uniform')
@@ -76,6 +76,15 @@ class CaptureTests(unittest.TestCase):
                 'vset /camera/0/location -400.000060020625 -1630.00017001774 199.990028421436',
                 'vset /camera/0/rotation 5.54 -104.42 0.0',
                 'vget /camera/0/lit png'])
+
+    def test_diagonal_location_uses_lossless_plain_decimal(self):
+        x = '-3.90944573349129e-07'
+        with TemporaryDirectory() as temp:
+            requests, _, error = self.render(CURRENT, Path(temp), x=x)
+            self.assertIsNone(error)
+            coordinate = requests[0].split()[2]
+            self.assertNotIn("e", coordinate.lower())
+            self.assertEqual(float(coordinate), float(x) * 100)
 
     def test_uniform_frame_is_saved_once_and_strict_mode_stops(self):
         with TemporaryDirectory() as temp:
