@@ -10,7 +10,7 @@ import yaml
 import angles
 from utils.colmap_read_model import read_images_binary
 
-# Same pole guard as PIVOT's yaw_pitch_only update in trajectory_optimizer_copy.h.
+# Keep Patel's existing elevation guard near the vertical poles.
 PITCH_LIMIT = np.pi / 2 - 1e-5
 
 

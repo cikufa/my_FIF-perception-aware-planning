@@ -13,7 +13,7 @@ from jobs import jobs
 
 
 def selection(*flags):
-    with patch.object(sys, "argv", ["experiment.py", "preview", "--dry-run", "--pivot", "yaw-pitch",
+    with patch.object(sys, "argv", ["experiment.py", "preview", "--dry-run", "--pivot", "native",
                                     "--baselines", *flags]):
         return ex.describe(ex.parse_args())
 

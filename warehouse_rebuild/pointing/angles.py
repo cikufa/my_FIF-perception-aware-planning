@@ -31,13 +31,17 @@ def rotations(angles):
 def extract(raw):
     rotation = raw[:, 1:].reshape(-1, 4, 4)[:, :3, :3]
     x, y, z = rotation[:, :, 2].T
-    angles = np.column_stack((np.unwrap(np.arctan2(y, x)), np.arctan2(z, np.hypot(x, y))))
+    # At a pole the view does not encode yaw. Read it from the level right axis.
+    yaw = np.where(np.hypot(x, y) == 0, np.arctan2(rotation[:, 0, 0], -rotation[:, 1, 0]),
+                   np.arctan2(y, x))
+    angles = np.column_stack((np.unwrap(yaw), np.arctan2(z, np.hypot(x, y))))
     np.testing.assert_allclose(rotation, rotations(angles), rtol=0, atol=2e-6)
     return angles
 
 
-def save(folder, raw, angles):
-    if not np.isfinite(angles).all() or np.max(np.abs(angles[:, 1])) >= np.pi/2:
+def save(folder, raw, angles, *, allow_vertical=False):
+    pitch = np.max(np.abs(angles[:, 1]))
+    if not np.isfinite(angles).all() or pitch > np.pi/2 or (pitch == np.pi/2 and not allow_vertical):
         raise ValueError("Invalid camera angles")
     folder.mkdir(parents=True, exist_ok=True)
     poses = np.tile(np.eye(4), (len(raw), 1, 1))

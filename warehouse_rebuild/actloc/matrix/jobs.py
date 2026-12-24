@@ -72,7 +72,10 @@ def check_plan(folder):
     ue, axes = compare.check_poses(source, folder)
     np.testing.assert_array_equal(ue[:, 0], np.arange(100))
     config = pointing_config(run.parent)
-    if config and not (config.get("pivot_mode") == "native" and folder.name.startswith("optimized_")):
+    # Original native archives predate the world-level export contract.
+    legacy_native = (config.get("pivot_mode") == "native" and "pivot_export" not in config
+                     and folder.name.startswith("optimized_"))
+    if config and not legacy_native:
         raw = np.loadtxt(source / "stamped_Twc.txt")
         planned = np.loadtxt(folder / "stamped_Twc.txt")
         cols = [0, 4, 8, 12]

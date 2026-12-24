@@ -7,7 +7,7 @@
 | FIF joint | Waypoints, Voxblox ESDF, camera mount | COLMAP SIFT → GP / Quad field or occupancy landmarks | GP / Quad field lookup or native PC visibility | Joint polynomial xyz | Polynomial body yaw, Ceres L-BFGS | Position snap + yaw acceleration + ESDF + information potential | Fixed mount, body tilt from acceleration | Body and camera poses, cost trace, solver timing |
 | FIF joint + pitch | Same route, ESDF and mount | Same six FIF objectives | Same as joint | Joint polynomial xyz | Polynomial body yaw + independent quintic camera pitch, Ceres L-BFGS | Joint costs + pitch acceleration | Camera pitch about mount x-axis | Joint outputs + camera pitch profile |
 | FIF decoupled · yaw + pitch | Waypoints + Voxblox ESDF → shared lens centers and times | COLMAP SIFT → GP / Quad field or PC occupancy landmarks | GP / Quad: field lookup. PC: depth + view + camera filters | Frozen polynomial xyz | Quintic yaw + pitch splines, L-BFGS-B | Information potential × path length + yaw and pitch acceleration penalties | Zero roll, fixed forward endpoints | Poses, yaw/pitch, spline coefficients, threshold, misses, timing |
-| PIVOT native / yaw-pitch | ESDF → fixed lens centers and times | SfM planner xyz for selected frontend | Depth variant filters occluded points per center. No Depth uses all valid points. Soft cone in both | Position-only polynomial | SO(3) updates / yaw-pitch updates | Distance-weighted visibility + adjacent-view continuity | Forward initialization, fixed end directions, yaw-pitch mode fixes roll | Camera poses, retained indices for Depth, stage times |
+| PIVOT native | ESDF → fixed lens centers and times | SfM planner xyz for selected frontend | Depth variant filters occluded points per center. No Depth uses all valid points. Soft cone in both | Position-only polynomial | SO(3) updates on two viewing DOF | Distance-weighted visibility + adjacent-view continuity | Forward initialization, fixed end directions, world-level zero-roll export | Camera poses, retained indices for Depth, stage times |
 | PIVOT matched multistart | Same fixed path | Same planner xyz as matched PC | Shared depth mask + soft cone | Position-only polynomial | Rank 6 directions, 3 SO(3) starts | Distance-weighted visibility, continuity 0 | Fixed end directions, zero-roll export | Poses, visibility counts, scores, winning starts, stage times |
 | Matched PC-Trace | Same fixed path | SfM planner xyz, bearing noise σ = 1 | Same depth mask + soft cone | Position-only polynomial | Same multistart search | Trace of weighted bearing Fisher matrix | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
 | Matched PC-LogDet | Same fixed path | Same xyz and σ, ε = 10⁻⁶ | Same depth mask + soft cone | Position-only polynomial | Same multistart search | log det(F + εI), Cholesky solve | Same endpoints and export | Poses, visible counts, scores, evaluations, stage times |
@@ -33,7 +33,7 @@ GP and Quad reuse released fields. The exact occlusion settings used to build th
 |---|---|---|---|---|---|---|
 | FIF joint / + pitch | SfM + ESDF + visibility assets; GP/Quad field build or PC occupancy preparation | ROS maps, solver, information threshold | Included in joint solve | Joint Ceres solve: dynamics + ESDF + field lookup or direct PC evaluation; pitch term in pitch mode | Sample trajectory and camera transforms | Ceres total, gradient evaluation, logger. Gradient and logger are within solver timing. Released field build time unavailable |
 | FIF decoupled · yaw + pitch | SfM + ESDF + depth grid + field / occupancy build | Load field or PC inputs, calibrate threshold | Shared xyz solve once per route | Spline setup + yaw/pitch optimization + final queries | Poses + splines | Pointing wall through final query. Load, xyz and export separate |
-| PIVOT native / yaw-pitch | SfM + ESDF; depth grid for Depth | Binary, point list, depth layer if used | Shared xyz solve | Depth prefilter if selected + rotation optimization | Poses + visibility indices | Prefilter + optimization core = measured planning kernel |
+| PIVOT native | SfM + ESDF; depth grid for Depth | Binary, point list, depth layer if used | Shared xyz solve | Depth prefilter if selected + rotation optimization | Poses + visibility indices | Prefilter + optimization core = measured planning kernel |
 | PIVOT matched / PC-Trace / PC-LogDet | SfM + ESDF + depth grid | Binary, point list, depth layer | Shared xyz solve | Prefilter + cache (rays / scalar trace / 6 × 6 matrix) + optimization core (ranking, starts, selection) | Poses + waypoint ledger | Prefilter, cache, core, measured total and process wall. Process wall includes startup |
 | Patel-Centroid OCC / native-style | SfM + ESDF, depth grid for OCC | Mapping centers and track index | Shared xyz solve | Retrieve K cameras, deduplicate, filter, average, project | Poses + waypoint ledger | Core includes retrieval and filtering. OCC adds shared prefilter once. Map load timed separately |
 | ActLoc Multi / Single | SfM + ESDF + pretrained HM3D model | Scene + checkpoint | Shared xyz solve | Crop / tokenize + network inference + cell selection | Poses + grids + decisions | Preprocess/inference and inclusive pointing time; scene/model load where recorded |
@@ -83,7 +83,7 @@ The [measurement archive in Notion](https://app.notion.com/p/4389e1c6aea381fb837
 
 [Live baseline review in Notion](https://app.notion.com/p/4379e1c6aea3813ba77dd7781dc1dbff) tracks pending decisions and sign-off. Use this checkout for commands and evidence. The [master revision plan](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a) holds the reviewer text and proposed protocols.
 
-The three FIF checkpoints form one ancestry chain on the shared `fif` branch. The existing `revbuild` and `poly-yaw-pitch` references remain historical pointers. The PIVOT repository has its own `pivot` branch at `8464574`, which records the optional yaw/pitch code on top of `f2e154b`. The PC build takes the pinned `f2e154b` source and applies the shared comparison patch. Each is a complete Git tree. Run the modes from the integrated checkout using the installed ROS planner and field reader. The commit IDs identify implementation history. The experiment manifest records the actual checkout revisions and any tracked source differences separately. Historical reproduction also requires the runtime and map assets described below.
+The three FIF checkpoints form one ancestry chain on the shared `fif` branch. The existing `revbuild` and `poly-yaw-pitch` references remain historical pointers. The PIVOT repository has its own `pivot` branch at `4cd75e1` with a local change removing the optional yaw/pitch update and leveling native output. The PC build takes the pinned `f2e154b` source and applies the shared comparison patch. Each is a complete Git tree. Run the modes from the integrated checkout using the installed ROS planner and field reader. The commit IDs identify implementation history. The experiment manifest records the actual checkout revisions and any tracked source differences separately. Historical reproduction also requires the runtime and map assets described below.
 
 ### Full FIF scope
 
@@ -104,7 +104,7 @@ The joint mode traces to `3cb32d7`, pitch to `1c77fe3` and the GP-D decoupled pr
 
 Native FIF PC-T/D use the camera model, occupancy landmarks, depth and view filtering and the native information potential. Keep them distinct from `pc_trace` and `pc_logdet` on `pc-trace-det`, which use the separate matched multistart search. The `actloc` selector uses Multi, with `actloc_single` available separately. `--baselines all` selects all 18 FIF variants, ActLoc Multi and the two matched PC baselines. Including PIVOT this gives 396 batches per localizer. The No Info smoke archive is a separate control.
 
-Choose one PIVOT comparator with `--pivot native` for continuous SO(3), `--pivot yaw-pitch` for the roll-free version, or `--pivot multistart` for the matched PC search. Specify any subset after `--baselines`. The first two PIVOT modes also support `--visibility none`. Matched PC-Trace and PC-LogDet always use depth and zero continuity weight. The multistart comparator shares the PC search settings. Mixed selections answer different questions. The reports identify whole-trajectory rows and measure center separation relative to PIVOT.
+Choose one PIVOT comparator with `--pivot native` for continuous SO(3) with zero-roll export or `--pivot multistart` for the matched PC search. Specify any subset after `--baselines`. Native PIVOT also supports `--visibility none`. Matched PC-Trace and PC-LogDet always use depth and zero continuity weight. The multistart comparator shares the PC search settings. Mixed selections answer different questions. The reports identify whole-trajectory rows and measure center separation relative to PIVOT.
 
 From the FIF repository, preview the exact selection without starting any planner or creating a run.
 
@@ -112,20 +112,20 @@ From the FIF repository, preview the exact selection without starting any planne
 source ~/fov_ws/warehouse.env
 cd "$FIF_REPO"
 run="$FIF_REPO/act_map_exp/trace_actloc/review-fif-01"
-.actloc/venv/bin/python fov_opt/experiment.py "$run" --pivot yaw-pitch --baselines fif --dry-run
+.actloc/venv/bin/python fov_opt/experiment.py "$run" --pivot native --baselines fif --dry-run
 .actloc/venv/bin/python fov_opt/test_experiment.py
 ```
 
 The preview lists objectives, checkpoint ancestry, input paths, expected counts, ROS nodes and translations to generate. The configuration tests only read metadata, write temporary YAML/JSON and check queue structure. The current instruction is to prepare the harness and wait for the user to choose each validation. The example PIVOT mode is a preview choice. No comparator or results have been approved.
 
-SIFT is the default localization frontend. Use `--features sift superpoint` to prepare both, `--features sift` for SIFT alone, or `--features superpoint` for SuperPoint alone. This applies to every method in the integrated selector. `--baselines all-supported` includes all 18 FIF variants, both ActLoc variants, both matched PC methods, both Patel-Centroid variants and the native joint No Info control. Use yaw-pitch or multistart PIVOT when including Patel. The historical `all` selector retains its existing membership.
+SIFT is the default localization frontend. Use `--features sift superpoint` to prepare both, `--features sift` for SIFT alone, or `--features superpoint` for SuperPoint alone. This applies to every method in the integrated selector. `--baselines all-supported` includes all 18 FIF variants, both ActLoc variants, both matched PC methods, both Patel-Centroid variants and the native joint No Info control. Both PIVOT modes support Patel. The historical `all` selector retains its existing membership.
 
 For a comparison of localizers on the same camera views, set `--planning-feature sift` or `--planning-feature superpoint`. PIVOT, matched PC, Patel and ActLoc plan once per map and route using that landmark source, and their plans are copied to each selected localization frontend. Native FIF continues to use its released SIFT layers and No Info uses collision geometry. With the default `--planning-feature matched`, map-dependent planners use the landmark map corresponding to each localization frontend. The experiment manifest and comparison CSV identify the planning feature separately from the localization frontend.
 
 ```bash
 # Preview the full selector with one fixed planning map and both localizers.
 .actloc/venv/bin/python fov_opt/experiment.py "$run" \
-  --pivot yaw-pitch --baselines all-supported \
+  --pivot native --baselines all-supported \
   --planning-feature sift --features sift superpoint --dry-run
 ```
 
@@ -160,7 +160,7 @@ The comparator checks requested methods for each selected group. Use `--plans-on
 
 ### Patel-Centroid on the fixed path
 
-Choose `--pivot yaw-pitch --baselines patel_centroid_occ --patel-keyframes 5` for the matched range and depth mask. The alias `patel_centroid` selects OCC. Add `patel_centroid_native` for the unfiltered control. Both are opt-in and leave `all` unchanged. The [baseline record](patel-centroid/README.md) covers the paper adaptation, source revisions, build, software tests and preview. Each variant adds 18 batches per frontend. K is configurable and untuned. The [two-route SIFT pilot](patel-centroid/pilot.md) compares OCC against yaw-pitch PIVOT on Mid and Diagonal for R1 and R2.
+Choose `--pivot native --baselines patel_centroid_occ --patel-keyframes 5` for the matched range and depth mask. The alias `patel_centroid` selects OCC. Add `patel_centroid_native` for the unfiltered control. Both are opt-in and leave `all` unchanged. The [baseline record](patel-centroid/README.md) covers the paper adaptation, source revisions, build, software tests and preview. Each variant adds 18 batches per frontend. K is configurable and untuned. The [two-route SIFT pilot](patel-centroid/pilot.md) compares OCC against yaw-pitch PIVOT on Mid and Diagonal for R1 and R2.
 
 ## Sources and scope
 

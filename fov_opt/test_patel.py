@@ -42,8 +42,8 @@ def mapping(run):
     (run / "pivot_params.yaml").write_text("fixed_params: {fov_schedule: '30'}\n")
 
 
-def fake_pivot(run, sources, backend, env, yaw_pitch_only):
-    assert backend == "depthmap" and yaw_pitch_only
+def fake_pivot(run, sources, backend, env):
+    assert backend == "depthmap"
     for source in sources:
         dest = source / "optimized_depthmap"
         raw = np.loadtxt(source / "stamped_Twc.txt")
@@ -118,7 +118,7 @@ class PatelTests(unittest.TestCase):
         self.assertEqual(cfg["coverage"]["patel_batches"], 36)
         self.assertEqual(len(set(ex.expected_jobs(cfg))), 72)
         self.assertEqual(cfg["patel"]["keyframes"], 5)
-        for flags in (("--visibility", "none"), ("--patel-keyframes", "0"), ("--pivot", "native")):
+        for flags in (("--visibility", "none"), ("--patel-keyframes", "0"), ("--pivot", "yaw-pitch")):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 selection("patel_centroid_occ", *flags)
 
@@ -133,7 +133,7 @@ class PatelTests(unittest.TestCase):
             angles.save(matrix / "sift_r1_a30/traj_opt" / ex.route_path("mid"), raw, angles.forward(raw))
             root = Path(tmp) / "output"
             argv = ["experiment.py", str(root), "--matrix", str(matrix), "--features", "superpoint",
-                    "--routes", "mid", "--datasets", "r1_a30", "--pivot", "yaw-pitch",
+                    "--routes", "mid", "--datasets", "r1_a30", "--pivot", "native",
                     "--baselines", *ex.PATEL, "--patel-keyframes", "2"]
             with patch.object(sys, "argv", argv), patch("run.pivot", fake_pivot):
                 args = ex.parse_args()

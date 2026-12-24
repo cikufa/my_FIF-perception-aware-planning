@@ -17,7 +17,7 @@ The [revision plan and raw reviews](https://app.notion.com/p/4319e1c6aea380e7890
 
 ## Integration and timing
 
-The selector stages one path and one map per condition. Choose yaw-pitch PIVOT for the two-axis comparison. Multistart also preserves exact lens centers and times with zero-roll export. Native SO(3) export rounds centers. The shared pose checks precede publication of `jobs.json`. The existing sequential evaluator uses identical UnrealCV capture, calibration, SIFT or SuperPoint registration, and scoring. Use the [register](../README.md#shared-benchmark-and-evaluation) for metric definitions.
+The selector stages one path and one map per condition. Native and multistart PIVOT both export zero-roll views at the exact input lens centers and timestamps. Native uses SO(3) updates and chooses roll after optimization. The shared pose checks precede publication of `jobs.json`. The existing sequential evaluator uses identical UnrealCV capture, calibration, SIFT or SuperPoint registration, and scoring. Use the [register](../README.md#shared-benchmark-and-evaluation) for metric definitions.
 
 | Record | Meaning |
 |---|---|
@@ -38,7 +38,7 @@ bash warehouse_rebuild/pointing/build.sh
 .actloc/venv/bin/python fov_opt/test_patel.py
 .actloc/venv/bin/python fov_opt/test_experiment.py
 .actloc/venv/bin/python warehouse_rebuild/pointing/test_pointing.py
-.actloc/venv/bin/python fov_opt/experiment.py /tmp/patel-preview --pivot yaw-pitch --baselines patel_centroid_occ --features sift superpoint --patel-keyframes 5 --dry-run
+.actloc/venv/bin/python fov_opt/experiment.py /tmp/patel-preview --pivot native --baselines patel_centroid_occ --features sift superpoint --patel-keyframes 5 --dry-run
 ```
 
 Build and Python compilation succeeded. All 11 tests passed, including five Patel tests. The synthetic queue uses a stub PIVOT mask and fabricated registration errors. It checks exact poses, deduplication, filtering, holds, pitch clipping, timing inclusion and report ingestion. A metadata-only load of each staged map format verified track links for 444 mapping images per condition, with 1,445 / 3,470 SIFT and 5,924 / 16,772 SuperPoint landmarks on R1 / R2. These software checks used no field lookup or warehouse run.

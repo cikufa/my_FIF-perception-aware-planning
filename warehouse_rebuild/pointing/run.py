@@ -55,7 +55,7 @@ def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES, *, xyz_in
                 shutil.copytree(original / "reference", reference)
             shutil.copytree(common, run / "traj_opt_xyz")
     config = dict(routes=routes, xyz=str(xyz), matrix=str(matrix), initial="level camera path tangent",
-                  actloc_grid=[6, 18])
+                  actloc_grid=[6, 18], pivot_mode="native", pivot_export="world_z_zero_roll")
     if fields is None:
         config["field"] = "GP-D (SIFT)"
     else:
@@ -64,9 +64,9 @@ def stage(root, matrix, xyz, routes, datasets=MAPS, features=FEATURES, *, xyz_in
     return paths
 
 
-def pivot(run, paths, backend, env, yaw_pitch_only=True):
+def pivot(run, paths, backend, env):
     settings = yaml.safe_load((run / "pivot_params.yaml").read_text())["fixed_params"]
-    env = dict(env, FOV_OPT_YAW_PITCH_ONLY=str(int(yaw_pitch_only)), FOV_OPT_OCCLUSION_BACKEND=backend)
+    env = dict(env, FOV_OPT_OCCLUSION_BACKEND=backend)
     env.update({"FOV_OPT_" + key.upper(): str(value) for key, value in settings.items()})
     if backend == "depthmap":
         env["FOV_OPT_VISIBILITY_DEPTHMAP_PATH"] = str(DATA / "warehouse_depth_and_landmarks/depthmap.proto")
@@ -76,7 +76,7 @@ def pivot(run, paths, backend, env, yaw_pitch_only=True):
         (source / name).mkdir()
         requests.append(f"JOB\t{source}\t{source / name}\t0\t{run / 'pivot_landmarks/points3D.txt'}\n")
     log = run.parent / "logs" / (run.name + "-" + name + ".log")
-    binary = REPO / ".actloc/bin/pivot_pointing" if yaw_pitch_only else Path(os.environ["FOV_MANIFOLD_BIN"])
+    binary = REPO / ".actloc/bin/pivot_pointing"
     with log.open("w") as stream:
         result = subprocess.run([binary, "--server"], env=env,
                                 input="".join(requests)+"EXIT\n", stdout=subprocess.PIPE,
@@ -89,8 +89,13 @@ def pivot(run, paths, backend, env, yaw_pitch_only=True):
         cols = [0, 4, 8, 12]
         np.testing.assert_allclose(planned[:, cols], initial[:, cols], rtol=0, atol=1e-5)
         # The native writer rounds poses. Preserve input timestamps and centers exactly.
-        if yaw_pitch_only:
-            angles.save(source / name, initial, angles.extract(planned))
+        # The native exporter has already leveled the camera. Validate its
+        # rotation before restoring double-precision positions and times.
+        commands = angles.extract(planned)
+        angles.save(source / name, initial, commands, allow_vertical=True)
+        saved = np.loadtxt(source / name / "stamped_Twc.txt")
+        np.testing.assert_array_equal(saved[:, cols], initial[:, cols])
+        np.testing.assert_allclose(saved[:, [3, 7, 11]], planned[:, [3, 7, 11]], rtol=0, atol=2e-6)
     print(run.name, name, "complete", flush=True)
 
 
@@ -124,6 +129,12 @@ def learned(run, paths, model, backend, variants=("actloc", "actloc_single")):
 
 def load_actloc():
     checkpoint = actloc.check_release(RELEASE)
+    # Patel and ActLoc each ship a top-level utils package. Keep the warehouse
+    # COLMAP reader accessible and resolve ActLoc's own read_write_model too.
+    import utils
+    actloc_utils = str(RELEASE / "utils")
+    if actloc_utils not in utils.__path__:
+        utils.__path__.append(actloc_utils)
     sys.path.insert(0, str(RELEASE))
     torch.set_num_threads(3)
     backend = actloc.import_cpu_model()

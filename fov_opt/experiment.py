@@ -38,7 +38,7 @@ def parse_args():
                         "ActLoc Multi and both matched PC methods. all-supported adds ActLoc Single, "
                         "both Patel variants and No Info. fif_decoupled_yaw_pitch "
                         "selects the six fixed-center yaw/pitch variants.")
-    parser.add_argument("--pivot", choices=("native", "yaw-pitch", "multistart"), required=True)
+    parser.add_argument("--pivot", choices=("native", "multistart"), required=True)
     parser.add_argument("--visibility", choices=("depthmap", "none"), default="depthmap")
     parser.add_argument("--features", nargs="+", choices=FEATURES, default=["sift"],
                         help="Localization frontends to prepare (one or both).")
@@ -69,8 +69,6 @@ def parse_args():
         parser.error("--patel-keyframes must be positive.")
     if "patel_centroid_occ" in args.baselines and args.visibility != "depthmap":
         parser.error("Patel-Centroid-OCC requires the shared PIVOT depthmap mask.")
-    if set(PATEL).intersection(args.baselines) and args.pivot == "native":
-        parser.error("Use --pivot yaw-pitch or multistart for exact centers, times and zero roll.")
     if not all(np.isfinite(x) and x > 0 for x in (args.sigma, args.epsilon)):
         parser.error("Expected positive finite sigma and epsilon.")
     args.matrix = args.matrix.resolve()
@@ -121,7 +119,8 @@ def describe(args):
         nodes.add("gp_info")
     groups = len(args.routes) * len(args.datasets) * len(args.features)
     batches = groups * (1 + len(args.baselines))
-    config = dict(pivot=pivot, pivot_mode=args.pivot, baselines=args.baselines,
+    config = dict(pivot=pivot, pivot_mode=args.pivot, pivot_export="world_z_zero_roll",
+                  baselines=args.baselines,
                   datasets=args.datasets, routes=args.routes, features=args.features,
                   planning_feature=args.planning_feature,
                   matrix=str(args.matrix), xyz=str(args.xyz), xyz_inputs=inputs, generate_xyz=generate,
@@ -242,7 +241,7 @@ def plan(args, config):
             if centroid:
                 scene = patel.load_scene(run)
             if args.pivot != "multistart":
-                pointing.pivot(run, sources, args.visibility, env, yaw_pitch_only=args.pivot == "yaw-pitch")
+                pointing.pivot(run, sources, args.visibility, env)
             if learned:
                 pointing.learned(run, sources, model, backend, learned)
             for source in sources:
@@ -283,6 +282,10 @@ def main():
     if Path(os.environ.get("FIF_REPO", "/")).resolve() != REPO:
         raise RuntimeError("Source ~/fov_ws/warehouse.env for this checkout first.")
     config["source"] = {"fif": provenance(REPO), "pivot": provenance(os.environ["PIVOT_REPO"])}
+    if args.pivot == "native":
+        binary = REPO / ".actloc/bin/pivot_pointing"
+        config["source"]["pivot"].update(binary=str(binary),
+                                          binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
     start = perf_counter()
     jobs = plan(args, config)
     if jobs != expected_jobs(config) or len(set(jobs)) != config["coverage"]["total_batches"]:
