@@ -4,6 +4,8 @@
 
 FIF source checkpoint `1c77fe3` · use `--baselines fif_pitch` with the [experiment selector](../README.md#full-fif-scope).
 
+[Detailed formulation and original-versus-added attribution](formulation.md) · [December 23 documentation audit and open checks](sanity/2026-12-23-formulation-audit.md). The live Notion page now groups formulation, commands, evidence/results and review comments into expandable sections. This documentation update does not constitute experiment or feasibility sign-off.
+
 ## Requested scope and pending review
 
 PIVOT §V-C and Tables I–II, [FIF §VII-B and Table V](https://arxiv.org/abs/2008.03324), AE-2, R1-M3, R2-20 and R10-3a.2 motivate separating the planning architecture, camera freedom and information objective. Pair every objective with the original joint mode on the same route and map. Check the pitch axis, mount offset, initialization, limits, pitch derivatives and termination. Measure center differences. Equal task endpoints do not guarantee identical paths.
