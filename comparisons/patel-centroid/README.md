@@ -2,7 +2,7 @@
 
 [Live Notion record](https://app.notion.com/p/4389e1c6aea381a38f94cae041d31bf5) · [Comparison register](../README.md)
 
-**Implementation review · 2026-12-15** · Built and tested with synthetic data. No warehouse experiment, accepted formulation or localization result. The question is whether aiming at a local landmark centroid recovers PIVOT’s registration and pose accuracy on exactly the same translations, timestamps and two-axis camera.
+**Implementation review · 2026-12-15** · Built and tested with synthetic data. The [Mid and Diagonal SIFT pilot](pilot.md) follows the software checks below. Review and sign-off remain open. The question is whether aiming at a local landmark centroid recovers PIVOT’s registration and pose accuracy on exactly the same translations, timestamps and two-axis camera.
 
 The [revision plan and raw reviews](https://app.notion.com/p/4319e1c6aea380e78904f54ee973fb4a) list this P0 comparison under R1-M4 and R2-20. R2-24, R5-M2 and R10-3d.1 also motivate hardware controls and repeated trials, which remain open. See the PIVOT manuscript §II, §§III–IV and §V-C, Fig. 6–7 and Tables I–II. The heuristic is separate from the multistart seed in §IV-C and the hardware experiment in §VI.
 
@@ -41,9 +41,9 @@ bash warehouse_rebuild/pointing/build.sh
 .actloc/venv/bin/python fov_opt/experiment.py /tmp/patel-preview --pivot yaw-pitch --baselines patel_centroid_occ --features sift superpoint --patel-keyframes 5 --dry-run
 ```
 
-Build and Python compilation succeeded. All 11 tests passed, including five Patel tests. The synthetic queue uses a stub PIVOT mask and fabricated registration errors. It checks exact poses, deduplication, filtering, holds, pitch clipping, timing inclusion and report ingestion. A metadata-only load of each staged map format verified track links for 444 mapping images per condition, with 1,445 / 3,470 SIFT and 5,924 / 16,772 SuperPoint landmarks on R1 / R2. No field lookup or warehouse route was run.
+Build and Python compilation succeeded. All 11 tests passed, including five Patel tests. The synthetic queue uses a stub PIVOT mask and fabricated registration errors. It checks exact poses, deduplication, filtering, holds, pitch clipping, timing inclusion and report ingestion. A metadata-only load of each staged map format verified track links for 444 mapping images per condition, with 1,445 / 3,470 SIFT and 5,924 / 16,772 SuperPoint landmarks on R1 / R2. These software checks used no field lookup or warehouse run.
 
-The preview covers nine routes × two maps × two frontends, 100 poses per batch. It schedules 36 OCC and 36 shared PIVOT batches, 7,200 queries in total. Attempted, completed and accepted are all zero. All 72 remain outstanding. The native-style control is opt-in and was outside the preview. Small U and Big U require shared translation generation. No raw run directory exists. Synthetic fixtures are temporary. The command above regenerates the selection without creating a run.
+The initial preview covered nine routes × two maps × two frontends, 100 poses per batch. It listed 36 OCC and 36 shared PIVOT batches, 7,200 queries in total. At preview time none were attempted, completed or accepted. See the pilot record for subsequent coverage. The native-style control is opt-in and was outside the preview. Small U and Big U require shared translation generation. The dry run created no raw run directory. Synthetic fixtures are temporary. The command above regenerates the selection without creating a run.
 
 ## Provenance
 
